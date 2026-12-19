@@ -47,6 +47,7 @@ export interface ExtractedTextSpan {
   color: string;
   bgColor?: string;
   scaleX?: number;
+  cssBaselineRatio?: number;
 }
 
 export interface PdfPageData {
@@ -88,6 +89,7 @@ export interface TextOverlayElement {
   replacesBgColor?: string;
   sourceSpanId?: string;
   scaleX?: number;
+  cssBaselineRatio?: number;
   baselineYPt?: number;
   initialYPt?: number;
 }

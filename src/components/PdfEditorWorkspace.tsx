@@ -434,6 +434,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
       replacesBgColor: span.bgColor || '#FFFFFF',
       sourceSpanId: span.id,
       scaleX: span.scaleX,
+      cssBaselineRatio: span.cssBaselineRatio,
       baselineYPt: span.baselineYPt,
       initialYPt: span.yPt,
     };
@@ -935,6 +936,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
             replacesBgColor: sp.bgColor || '#FFFFFF',
             sourceSpanId: sp.id,
             scaleX: sp.scaleX,
+            cssBaselineRatio: sp.cssBaselineRatio,
             baselineYPt: sp.baselineYPt,
             initialYPt: sp.yPt,
           });
@@ -2354,9 +2356,10 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                   if (el.type !== 'text') return null;
                   const isSel = selectedId === el.id;
                   const isEdit = editingTextId === el.id;
+                  const baselineRatio = el.cssBaselineRatio || 0.87;
                   const renderTopPt =
                     el.baselineYPt !== undefined && el.initialYPt !== undefined
-                      ? el.baselineYPt + (el.yPt - el.initialYPt) - el.fontSizePt * 0.80
+                      ? el.baselineYPt + (el.yPt - el.initialYPt) - el.fontSizePt * baselineRatio
                       : el.yPt;
                   return (
                     <div
@@ -2367,7 +2370,12 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                         left: el.xPt * scale,
                         top: renderTopPt * scale,
                         minWidth: Math.max(24, el.widthPt * scale),
-                        border: isSel && !isEdit ? '1px dashed #0282e5' : 'none',
+                        border: 'none',
+                        outline: isEdit
+                          ? '1px solid rgba(2, 130, 229, 0.85)'
+                          : isSel
+                          ? '1px dashed #0282e5'
+                          : 'none',
                         padding: 0,
                         cursor: isEdit ? 'text' : 'move',
                         background: 'transparent',

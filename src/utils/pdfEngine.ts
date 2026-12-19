@@ -73,6 +73,9 @@ function mapFontNameToMeta(fontName: string, styleFamily?: string): {
   if (raw.includes('calibri') || raw.includes('carlito')) {
     return { label: 'Calibri', css: "Calibri, 'Carlito', sans-serif", bold, italic };
   }
+  if (normalized.includes('arialblack') || raw.includes('arial black') || raw.includes('arial-black')) {
+    return { label: 'Arial Black', css: "'Arial Black', Arial, sans-serif", bold: true, italic };
+  }
   if (raw.includes('arial') || raw.includes('liberation sans') || raw.includes('arimo')) {
     return { label: 'Arial', css: "Arial, 'Arimo', 'Liberation Sans', sans-serif", bold, italic };
   }
@@ -529,19 +532,27 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
       }
     }
 
-    // Compute horizontal scaleX at 48px reference size to avoid tiny-font pixel rounding
+    // Compute horizontal scaleX and exact CSS baseline offset at 48px reference size
     const measureCanvas = document.createElement('canvas');
     const measureCtx = measureCanvas.getContext('2d');
     for (const sp of merged) {
-      if (measureCtx && sp.text.length > 1 && sp.widthPt > 8) {
+      if (measureCtx && sp.text.length > 0) {
         const refSize = 48;
         const mScale = refSize / sp.fontSizePt;
         measureCtx.font = `${sp.italic ? 'italic ' : ''}${sp.bold ? '700 ' : '400 '}${refSize}px ${sp.fontCss}`;
-        const domW = measureCtx.measureText(sp.text).width / mScale;
-        if (domW > 0) {
-          const ratio = sp.widthPt / domW;
-          if (ratio >= 0.72 && ratio <= 1.25 && Math.abs(ratio - 1) > 0.025) {
-            sp.scaleX = Math.round(ratio * 1000) / 1000;
+        const metrics = measureCtx.measureText(sp.text);
+        if (metrics.fontBoundingBoxAscent > 0) {
+          const boxH = metrics.fontBoundingBoxAscent + (metrics.fontBoundingBoxDescent || 0);
+          const halfLeading = (refSize * 1.05 - boxH) / 2;
+          sp.cssBaselineRatio = Math.round(((metrics.fontBoundingBoxAscent + halfLeading) / refSize) * 1000) / 1000;
+        }
+        if (sp.text.length > 1 && sp.widthPt > 8) {
+          const domW = metrics.width / mScale;
+          if (domW > 0) {
+            const ratio = sp.widthPt / domW;
+            if (ratio >= 0.72 && ratio <= 1.25 && Math.abs(ratio - 1) > 0.008) {
+              sp.scaleX = Math.round(ratio * 1000) / 1000;
+            }
           }
         }
       }
