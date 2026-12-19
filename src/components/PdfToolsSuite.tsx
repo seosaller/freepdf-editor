@@ -136,7 +136,7 @@ export const PdfToolsSuite: React.FC<PdfToolsSuiteProps> = ({
 
   // Word to PDF options
   const [wordFile, setWordFile] = useState<{ name: string; buffer: ArrayBuffer; size: number } | null>(null);
-  const [wordPageSize, setWordPageSize] = useState<'a4' | 'letter'>('a4');
+  const [wordPageSize, setWordPageSize] = useState<'original' | 'a4' | 'letter'>('original');
 
   // Image to PDF state
   const [imageList, setImageList] = useState<
@@ -1046,7 +1046,8 @@ export const PdfToolsSuite: React.FC<PdfToolsSuiteProps> = ({
             </div>
             <div style={{ marginBottom: 20, display: 'flex', alignItems: 'center', gap: 10 }}>
               <span>Output PDF Page Size:</span>
-              <select value={wordPageSize} onChange={(e) => setWordPageSize(e.target.value as 'a4' | 'letter')} style={{ padding: '6px 10px', border: '1px solid #ccc', borderRadius: 4 }}>
+              <select value={wordPageSize} onChange={(e) => setWordPageSize(e.target.value as 'original' | 'a4' | 'letter')} style={{ padding: '6px 10px', border: '1px solid #ccc', borderRadius: 4 }}>
+                <option value="original">Original Word Size &amp; Margins</option>
                 <option value="a4">A4</option>
                 <option value="letter">US Letter</option>
               </select>

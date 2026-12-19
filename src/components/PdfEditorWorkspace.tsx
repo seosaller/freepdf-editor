@@ -129,6 +129,31 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
   // Undo stack
   const [history, setHistory] = useState<HistorySnapshot[]>([]);
 
+  const revertUnchangedOverlay = useCallback(
+    (overlayId: string | null) => {
+      if (!overlayId) return;
+      const el = elements.find((x) => x.id === overlayId);
+      if (!el || el.type !== 'text' || !el.sourceSpanId) return;
+      const page = pages.find((p) => p.id === el.pageId);
+      const orig = page?.extractedSpans.find((s) => s.id === el.sourceSpanId);
+      if (!orig) return;
+      const unchanged =
+        el.text === orig.text &&
+        Math.abs(el.xPt - orig.xPt) < 0.25 &&
+        Math.abs(el.yPt - orig.yPt) < 0.25 &&
+        el.fontFamilyLabel === orig.fontFamilyLabel &&
+        Math.abs(el.fontSizePt - orig.fontSizePt) < 0.05 &&
+        el.bold === orig.bold &&
+        el.italic === orig.italic &&
+        el.color.toUpperCase() === orig.color.toUpperCase() &&
+        !el.linkUrl;
+      if (unchanged) {
+        setElements((prev) => prev.filter((x) => x.id !== overlayId));
+      }
+    },
+    [elements, pages, setElements]
+  );
+
   const pushHistory = useCallback(() => {
     setHistory((prev) => [...prev.slice(-24), { pages, elements, deletedSpanIds }]);
   }, [pages, elements, deletedSpanIds]);
@@ -214,6 +239,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
         setPendingFormSymbol(null);
         setEyedropperActive(false);
         setOpenToolbarMenu(null);
+        revertUnchangedOverlay(selectedId);
         setSelectedId(null);
         setEditingTextId(null);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !editingTextId) {
@@ -572,6 +598,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
     // Default Text Mode: deselect or create new text box
     if (toolMode === 'text') {
       if (selectedId) {
+        revertUnchangedOverlay(selectedId);
         setSelectedId(null);
         setEditingTextId(null);
         return;

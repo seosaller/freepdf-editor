@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { PDFDocument, PDFArray, PDFName, PDFString, StandardFonts, rgb } from 'pdf-lib';
 import {
   AlignmentType,
+  BorderStyle,
   Document,
   ExternalHyperlink,
   ImageRun,
@@ -179,6 +180,49 @@ function sanitizeWinAnsi(str: string): string {
   return str.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * Clean OCR confusables (O/0, S/5, I/l/1, B/8, Z/2) strictly inside numeric/code
+ * tokens while stripping isolated speckle lines (extra stray dots from scanning).
+ */
+export function cleanOcrTextPreserveWords(raw: string): string {
+  if (!raw) return '';
+  const confusableMap: Record<string, string> = {
+    O: '0', o: '0',
+    I: '1', l: '1',
+    S: '5', s: '5',
+    B: '8',
+    Z: '2', z: '2',
+  };
+  return raw
+    .split('\n')
+    .filter((line) => {
+      const t = line.trim();
+      if (!t) return false;
+      // Drop stray scan-dust speckle lines containing only dots/punctuation
+      if (/^[.\u00B7•'`~,:;\-_]{1,3}$/.test(t)) return false;
+      return true;
+    })
+    .map((line) =>
+      line
+        .split(/(\s+)/)
+        .map((tok) => {
+          if (!tok || /^\s+$/.test(tok)) return tok;
+          const m = tok.match(/^([(\[{"']*(?:Rs\.|USD|EUR|[$€£])?)([A-Za-z0-9,.:/\-]+)([)\]}"'.,;!?]*)$/i);
+          if (!m) return tok;
+          const [, pre, core, post] = m;
+          const digitCount = (core.match(/[0-9]/g) || []).length;
+          // Only normalize when core has >= 2 real digits AND all letters are confusables
+          if (digitCount >= 2 && /^[0-9OoIlSsBZz,.:/\-]+$/.test(core)) {
+            const fixed = core.replace(/[OoIlSsBZz]/g, (ch) => confusableMap[ch] ?? ch);
+            return `${pre}${fixed}${post}`;
+          }
+          return tok;
+        })
+        .join('')
+    )
+    .join('\n');
+}
+
 export async function compressPdfWithOcr(
   bytes: Uint8Array,
   options: {
@@ -237,7 +281,7 @@ export async function compressPdfWithOcr(
 
       if (worker) {
         const res = await worker.recognize(canvas);
-        const pageText = (res.data.text || '').trim();
+        const pageText = cleanOcrTextPreserveWords((res.data.text || '').trim());
         if (pageText) allOcrText.push(`--- Page ${i} ---\n${pageText}`);
 
         const blocks = (res.data as unknown as {
@@ -255,7 +299,7 @@ export async function compressPdfWithOcr(
           for (const blk of blocks) {
             for (const para of blk.paragraphs || []) {
               for (const ln of para.lines || []) {
-                const clean = sanitizeWinAnsi(ln.text || '');
+                const clean = sanitizeWinAnsi(cleanOcrTextPreserveWords(ln.text || ''));
                 if (!clean || !ln.bbox) continue;
                 const xPt = (ln.bbox.x0 / canvas.width) * vp1.width;
                 const boxH = ((ln.bbox.y1 - ln.bbox.y0) / canvas.height) * vp1.height;
@@ -388,6 +432,50 @@ async function extractPdfPageEmbeddedImages(
   return results;
 }
 
+async function extractPdfHorizontalLines(
+  pdfPage: pdfjsLib.PDFPageProxy,
+  vp1: pdfjsLib.PageViewport
+): Promise<Array<{ yPt: number; x1: number; x2: number }>> {
+  const lines: Array<{ yPt: number; x1: number; x2: number }> = [];
+  try {
+    const opList = await pdfPage.getOperatorList();
+    const OPS = pdfjsLib.OPS;
+    const ctmStack: number[][] = [];
+    let ctm = [1, 0, 0, 1, 0, 0];
+    const multiply = (m1: number[], m2: number[]) => [
+      m1[0] * m2[0] + m1[2] * m2[1],
+      m1[1] * m2[0] + m1[3] * m2[1],
+      m1[0] * m2[2] + m1[2] * m2[3],
+      m1[1] * m2[2] + m1[3] * m2[3],
+      m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+      m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+    ];
+    for (let i = 0; i < opList.fnArray.length; i++) {
+      const fn = opList.fnArray[i];
+      const args = opList.argsArray[i];
+      if (fn === OPS.save) ctmStack.push([...ctm]);
+      else if (fn === OPS.restore) ctm = ctmStack.pop() || [1, 0, 0, 1, 0, 0];
+      else if (fn === OPS.transform && Array.isArray(args)) ctm = multiply(ctm, args as number[]);
+      else if (fn === OPS.rectangle && Array.isArray(args) && args.length >= 4) {
+        const [rx, ry, rw, rh] = args as number[];
+        const m = pdfjsLib.Util.transform(vp1.transform, ctm);
+        const p1 = [rx, ry];
+        const p2 = [rx + rw, ry + rh];
+        pdfjsLib.Util.applyTransform(p1, m);
+        pdfjsLib.Util.applyTransform(p2, m);
+        const wPt = Math.abs(p2[0] - p1[0]);
+        const hPt = Math.abs(p2[1] - p1[1]);
+        if (hPt <= 3.5 && wPt >= 45) {
+          lines.push({ yPt: (p1[1] + p2[1]) / 2, x1: Math.min(p1[0], p2[0]), x2: Math.max(p1[0], p2[0]) });
+        }
+      }
+    }
+  } catch {
+    // ignore exotic path streams
+  }
+  return lines;
+}
+
 export async function pdfToWordDocx(
   bytes: Uint8Array,
   options: {
@@ -400,6 +488,28 @@ export async function pdfToWordDocx(
   const rawPdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
   const children: Paragraph[] = [];
   const previewLines: string[] = [];
+
+  let minLeftPt = 72;
+  let minRightMarginPt = 72;
+  let minTopPt = 72;
+  let minBottomMarginPt = 72;
+  const firstPage = loaded.pages[0];
+  if (firstPage && firstPage.extractedSpans.length > 0) {
+    let l = firstPage.widthPt;
+    let rMax = 0;
+    let t = firstPage.heightPt;
+    let bMax = 0;
+    for (const sp of firstPage.extractedSpans) {
+      l = Math.min(l, sp.xPt);
+      rMax = Math.max(rMax, sp.xPt + sp.widthPt);
+      t = Math.min(t, sp.yPt);
+      bMax = Math.max(bMax, sp.yPt + sp.heightPt);
+    }
+    minLeftPt = Math.max(18, Math.min(72, l));
+    minRightMarginPt = Math.max(18, Math.min(72, firstPage.widthPt - rMax));
+    minTopPt = Math.max(18, Math.min(72, t));
+    minBottomMarginPt = Math.max(18, Math.min(72, firstPage.heightPt - bMax));
+  }
 
   let ocrWorker: Awaited<ReturnType<typeof createWorker>> | null = null;
 
@@ -435,8 +545,11 @@ export async function pdfToWordDocx(
         }
       }
 
-      // Extract embedded pictures/diagrams from PDF page
-      const embeddedImgs = await extractPdfPageEmbeddedImages(pdfJsPage, vp1);
+      // Extract embedded pictures/diagrams and horizontal rules from PDF page
+      const [embeddedImgs, hLines] = await Promise.all([
+        extractPdfPageEmbeddedImages(pdfJsPage, vp1),
+        extractPdfHorizontalLines(pdfJsPage, vp1),
+      ]);
       let nextImgIdx = 0;
       embeddedImgs.sort((a, b) => a.yPt - b.yPt);
 
@@ -454,9 +567,11 @@ export async function pdfToWordDocx(
           }
         }
 
-        for (const ln of lines) {
+        for (let lnIdx = 0; lnIdx < lines.length; lnIdx++) {
+          const ln = lines[lnIdx];
           ln.sort((a, b) => a.xPt - b.xPt);
           const lineY = ln[0].yPt;
+          const lineMaxFont = ln.reduce((m, s) => Math.max(m, s.fontSizePt), 10);
 
           // Insert any embedded images sitting above this text line
           while (nextImgIdx < embeddedImgs.length && embeddedImgs[nextImgIdx].yPt <= lineY) {
@@ -473,13 +588,13 @@ export async function pdfToWordDocx(
                     },
                   }),
                 ],
-                spacing: { after: 120 },
+                spacing: { after: 100 },
               })
             );
           }
 
           const lineText = ln.map((s) => s.text).join(' ').trim();
-          const bulletMatch = lineText.match(/^([•▪○●‣◦\-*])\s+(.*)$/);
+          const hasTrueBulletGlyph = /^([•▪○●‣◦])\s+/.test(lineText);
           const leftX = ln[0].xPt;
           const rightEdge = ln[ln.length - 1].xPt + ln[ln.length - 1].widthPt;
           const centerOffset = Math.abs((leftX + rightEdge) / 2 - page.widthPt / 2);
@@ -492,11 +607,14 @@ export async function pdfToWordDocx(
 
           const paragraphRuns: Array<TextRun | ExternalHyperlink> = [];
           ln.forEach((sp, idx) => {
-            let txt = sp.text;
-            if (idx === 0 && bulletMatch) {
-              txt = bulletMatch[2];
+            const txt = sp.text;
+            let prefix = '';
+            if (idx > 0) {
+              const prev = ln[idx - 1];
+              const gap = sp.xPt - (prev.xPt + prev.widthPt);
+              if (gap > sp.fontSizePt * 1.8) prefix = '\t';
+              else if (gap > sp.fontSizePt * 0.14 && !prev.text.endsWith(' ') && !txt.startsWith(' ')) prefix = ' ';
             }
-            const prefix = idx > 0 ? '  ' : '';
             const matchingLink = linkAnnots.find(
               (la) =>
                 sp.xPt + sp.widthPt >= la.x1 - 4 &&
@@ -524,14 +642,31 @@ export async function pdfToWordDocx(
             }
           });
 
+          const nextLn = lines[lnIdx + 1];
+          const gapPt = nextLn ? Math.max(0, nextLn[0].yPt - (lineY + lineMaxFont * 1.15)) : 4;
+          const afterTwips = Math.max(20, Math.min(480, Math.round(gapPt * 20)));
+          const hasBottomLine = hLines.some(
+            (hl) => hl.yPt >= lineY + lineMaxFont * 0.6 && hl.yPt <= lineY + lineMaxFont * 1.8 && hl.x2 >= leftX && hl.x1 <= rightEdge
+          );
+
           previewLines.push(lineText);
           children.push(
             new Paragraph({
               children: paragraphRuns,
               alignment,
-              bullet: bulletMatch ? { level: 0 } : undefined,
-              indent: !bulletMatch && alignment === AlignmentType.LEFT && leftX > 82 ? { left: Math.round((leftX - 72) * 15) } : undefined,
-              spacing: { after: 90 },
+              indent:
+                alignment === AlignmentType.LEFT && leftX > minLeftPt + 8
+                  ? {
+                      left: Math.round((leftX - minLeftPt) * 20),
+                      hanging: hasTrueBulletGlyph ? 220 : undefined,
+                    }
+                  : hasTrueBulletGlyph
+                  ? { left: 280, hanging: 220 }
+                  : undefined,
+              border: hasBottomLine
+                ? { bottom: { style: BorderStyle.SINGLE, size: 6, color: '333333' } }
+                : undefined,
+              spacing: { after: afterTwips },
             })
           );
         }
@@ -561,7 +696,8 @@ export async function pdfToWordDocx(
           ocrWorker = await createWorker('eng');
         }
         const res = await ocrWorker.recognize(page.renderDataUrl);
-        const txtLines = (res.data.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+        const cleanedOcr = cleanOcrTextPreserveWords(res.data.text || '');
+        const txtLines = cleanedOcr.split('\n').map((l) => l.trim()).filter(Boolean);
         for (const tl of txtLines) {
           previewLines.push(tl);
           children.push(
@@ -583,7 +719,27 @@ export async function pdfToWordDocx(
 
   options.onProgress?.(95, 'Packaging .docx file...');
   const doc = new Document({
-    sections: [{ children }],
+    sections: [
+      {
+        properties: {
+          page: {
+            size: firstPage
+              ? {
+                  width: Math.round(firstPage.widthPt * 20),
+                  height: Math.round(firstPage.heightPt * 20),
+                }
+              : undefined,
+            margin: {
+              top: Math.round(minTopPt * 20),
+              right: Math.round(minRightMarginPt * 20),
+              bottom: Math.round(minBottomMarginPt * 20),
+              left: Math.round(minLeftPt * 20),
+            },
+          },
+        },
+        children,
+      },
+    ],
   });
   const docxBlob = await Packer.toBlob(doc);
   options.onProgress?.(100, 'Done!');
@@ -612,6 +768,11 @@ interface WordBlock {
   imgSrc?: string;
   listPrefix?: string;
   align?: 'left' | 'center' | 'right';
+  indentLeftPt?: number;
+  spaceBeforePt?: number;
+  spaceAfterPt?: number;
+  bottomBorderColor?: string;
+  bottomBorderPt?: number;
 }
 
 const WORD_HIGHLIGHT_MAP: Record<string, string> = {
@@ -787,6 +948,21 @@ interface OoxmlParagraph {
   normText: string;
   align?: 'left' | 'center' | 'right';
   runs: WordRun[];
+  indentLeftPt?: number;
+  spaceBeforePt?: number;
+  spaceAfterPt?: number;
+  bottomBorderColor?: string;
+  bottomBorderPt?: number;
+}
+
+interface OoxmlDocData {
+  paragraphs: OoxmlParagraph[];
+  pageW?: number;
+  pageH?: number;
+  marginTop: number;
+  marginRight: number;
+  marginBottom: number;
+  marginLeft: number;
 }
 
 function mergeDefined(base: OoxmlStylePartial, over: OoxmlStylePartial): OoxmlStylePartial {
@@ -803,7 +979,14 @@ function mergeDefined(base: OoxmlStylePartial, over: OoxmlStylePartial): OoxmlSt
   };
 }
 
-async function extractOoxmlParagraphStyles(arrayBuffer: ArrayBuffer): Promise<OoxmlParagraph[]> {
+async function extractOoxmlDocumentData(arrayBuffer: ArrayBuffer): Promise<OoxmlDocData> {
+  const defaultResult: OoxmlDocData = {
+    paragraphs: [],
+    marginTop: 52,
+    marginRight: 52,
+    marginBottom: 52,
+    marginLeft: 52,
+  };
   try {
     const zip = await JSZip.loadAsync(arrayBuffer);
     const parser = new DOMParser();
@@ -892,11 +1075,38 @@ async function extractOoxmlParagraphStyles(arrayBuffer: ArrayBuffer): Promise<Oo
       }
     }
 
-    // 4. Document paragraphs in document order
+    // 4. Page size, margins & document paragraphs in document order
     const docFile = zip.file('word/document.xml');
-    if (!docFile) return [];
+    if (!docFile) return defaultResult;
     const docXml = await docFile.async('string');
     const doc = parser.parseFromString(docXml, 'application/xml');
+
+    let pageW: number | undefined;
+    let pageH: number | undefined;
+    let marginTop = 52;
+    let marginRight = 52;
+    let marginBottom = 52;
+    let marginLeft = 52;
+    const sectPr = doc.getElementsByTagNameNS('*', 'sectPr')[0];
+    if (sectPr) {
+      const pgSz = xmlFirstChild(sectPr, 'pgSz');
+      const pw = parseFloat(xmlAttr(pgSz, 'w') || '');
+      const ph = parseFloat(xmlAttr(pgSz, 'h') || '');
+      if (pw > 1000 && ph > 1000) {
+        pageW = pw / 20;
+        pageH = ph / 20;
+      }
+      const pgMar = xmlFirstChild(sectPr, 'pgMar');
+      const mt = parseFloat(xmlAttr(pgMar, 'top') || '');
+      const mr = parseFloat(xmlAttr(pgMar, 'right') || '');
+      const mb = parseFloat(xmlAttr(pgMar, 'bottom') || '');
+      const ml = parseFloat(xmlAttr(pgMar, 'left') || '');
+      if (!Number.isNaN(mt) && mt >= 0) marginTop = Math.max(18, Math.min(120, mt / 20));
+      if (!Number.isNaN(mr) && mr >= 0) marginRight = Math.max(18, Math.min(120, mr / 20));
+      if (!Number.isNaN(mb) && mb >= 0) marginBottom = Math.max(18, Math.min(120, mb / 20));
+      if (!Number.isNaN(ml) && ml >= 0) marginLeft = Math.max(18, Math.min(120, ml / 20));
+    }
+
     const pEls = Array.from(doc.getElementsByTagNameNS('*', 'p'));
 
     const paragraphs: OoxmlParagraph[] = [];
@@ -907,6 +1117,28 @@ async function extractOoxmlParagraphStyles(arrayBuffer: ArrayBuffer): Promise<Oo
       const pRPr = parseOoxmlRPr(xmlFirstChild(pPr, 'rPr'), themeFonts);
       const pBase = mergeDefined(inheritedPStyle, pRPr);
       const align = parseOoxmlAlign(pPr) || pBase.align;
+
+      const indEl = xmlFirstChild(pPr, 'ind');
+      const indLeftTwips = parseFloat(xmlAttr(indEl, 'left') || xmlAttr(indEl, 'start') || '');
+      const indentLeftPt = !Number.isNaN(indLeftTwips) && indLeftTwips > 0 ? indLeftTwips / 20 : undefined;
+
+      const spEl = xmlFirstChild(pPr, 'spacing');
+      const spBeforeTw = parseFloat(xmlAttr(spEl, 'before') || '');
+      const spAfterTw = parseFloat(xmlAttr(spEl, 'after') || '');
+      const spaceBeforePt = !Number.isNaN(spBeforeTw) && spBeforeTw >= 0 ? spBeforeTw / 20 : undefined;
+      const spaceAfterPt = !Number.isNaN(spAfterTw) && spAfterTw >= 0 ? spAfterTw / 20 : undefined;
+
+      const pBdr = xmlFirstChild(pPr, 'pBdr');
+      const bdrBottom = xmlFirstChild(pBdr, 'bottom');
+      const bdrVal = xmlAttr(bdrBottom, 'val');
+      let bottomBorderColor: string | undefined;
+      let bottomBorderPt: number | undefined;
+      if (bdrBottom && bdrVal && bdrVal !== 'none' && bdrVal !== 'nil') {
+        const cHex = xmlAttr(bdrBottom, 'color');
+        bottomBorderColor = cHex && /^[0-9a-fA-F]{6}$/.test(cHex) ? `#${cHex.toUpperCase()}` : '#333333';
+        const szEighths = parseFloat(xmlAttr(bdrBottom, 'sz') || '6');
+        bottomBorderPt = Math.max(0.5, Math.min(4, (Number.isNaN(szEighths) ? 6 : szEighths) / 8));
+      }
 
       const runs: WordRun[] = [];
       const pushRunElement = (rEl: Element, href?: string) => {
@@ -960,13 +1192,22 @@ async function extractOoxmlParagraphStyles(arrayBuffer: ArrayBuffer): Promise<Oo
         .replace(/\s+/g, ' ')
         .trim();
       if (normText) {
-        paragraphs.push({ normText, align, runs });
+        paragraphs.push({
+          normText,
+          align,
+          runs,
+          indentLeftPt,
+          spaceBeforePt,
+          spaceAfterPt,
+          bottomBorderColor,
+          bottomBorderPt,
+        });
       }
     }
 
-    return paragraphs;
+    return { paragraphs, pageW, pageH, marginTop, marginRight, marginBottom, marginLeft };
   } catch {
-    return [];
+    return defaultResult;
   }
 }
 
@@ -1033,6 +1274,11 @@ function enrichBlocksWithOoxml(blocks: WordBlock[], xmlParagraphs: OoxmlParagrap
     if (idx !== -1) {
       const xp = xmlParagraphs[idx];
       blk.align = xp.align || blk.align;
+      blk.indentLeftPt = xp.indentLeftPt;
+      blk.spaceBeforePt = xp.spaceBeforePt;
+      blk.spaceAfterPt = xp.spaceAfterPt;
+      blk.bottomBorderColor = xp.bottomBorderColor;
+      blk.bottomBorderPt = xp.bottomBorderPt;
       blk.runs = mergeHrefs(xp.runs, blk.runs, blk.kind.startsWith('h'));
       cursor = idx + 1;
     }
@@ -1151,23 +1397,37 @@ function loadHtmlImage(src: string): Promise<HTMLImageElement> {
 export async function wordToPdfBytes(
   arrayBuffer: ArrayBuffer,
   options?: {
-    pageSize?: 'a4' | 'letter';
+    pageSize?: 'original' | 'a4' | 'letter';
     onProgress?: (pct: number, status: string) => void;
   }
 ): Promise<{ pdfBytes: Uint8Array; htmlPreview: string }> {
-  options?.onProgress?.(18, 'Parsing Word (.docx) fonts, colors, sizes, links, images & bullets...');
-  const [{ value: htmlPreview }, xmlParagraphs] = await Promise.all([
+  options?.onProgress?.(18, 'Parsing Word (.docx) fonts, margins, colors, sizes, links, images & bullets...');
+  const [{ value: htmlPreview }, ooxml] = await Promise.all([
     mammoth.convertToHtml({ arrayBuffer }),
-    extractOoxmlParagraphStyles(arrayBuffer),
+    extractOoxmlDocumentData(arrayBuffer),
   ]);
   const blocks = parseMammothHtmlRich(htmlPreview);
-  enrichBlocksWithOoxml(blocks, xmlParagraphs);
+  enrichBlocksWithOoxml(blocks, ooxml.paragraphs);
 
-  const pageW = options?.pageSize === 'letter' ? 612 : 595.28;
-  const pageH = options?.pageSize === 'letter' ? 792 : 841.89;
+  const pageW =
+    options?.pageSize === 'letter'
+      ? 612
+      : options?.pageSize === 'a4'
+      ? 595.28
+      : ooxml.pageW || 595.28;
+  const pageH =
+    options?.pageSize === 'letter'
+      ? 792
+      : options?.pageSize === 'a4'
+      ? 841.89
+      : ooxml.pageH || 841.89;
   const scale = 2.5;
-  const margin = 52;
-  const maxLineW = pageW - margin * 2;
+  const mTop = ooxml.marginTop;
+  const mRight = ooxml.marginRight;
+  const mBottom = ooxml.marginBottom;
+  const mLeft = ooxml.marginLeft;
+  const margin = mLeft;
+  const maxLineW = Math.max(120, pageW - mLeft - mRight);
 
   interface PageCanvasRecord {
     canvas: HTMLCanvasElement;
@@ -1199,13 +1459,13 @@ export async function wordToPdfBytes(
 
   let curPage = createPageCanvas();
   let curCtx = curPage.canvas.getContext('2d')!;
-  let cursorY = margin;
+  let cursorY = mTop;
 
   const ensureSpace = (neededPt: number) => {
-    if (cursorY + neededPt > pageH - margin) {
+    if (cursorY + neededPt > pageH - mBottom) {
       curPage = createPageCanvas();
       curCtx = curPage.canvas.getContext('2d')!;
-      cursorY = margin;
+      cursorY = mTop;
     }
   };
 
@@ -1282,29 +1542,35 @@ export async function wordToPdfBytes(
       continue;
     }
 
+    if (blk.spaceBeforePt) {
+      cursorY += blk.spaceBeforePt;
+    }
     const blockDefaultSize = blk.kind === 'h1' ? 20 : blk.kind === 'h2' ? 16 : blk.kind === 'h3' ? 13.5 : 11;
     const getRunSize = (r: WordRun) => r.fontSizePt || blockDefaultSize;
     const getRunCss = (r: WordRun) => `${r.italic ? 'italic ' : ''}${r.bold ? '700 ' : '400 '}${getRunSize(r)}px ${mapWordFontToCss(r.fontFamily)}`;
-    const spaceAfter = blk.kind.startsWith('h') ? 9 : 6;
-    const startX = blk.kind === 'li' ? margin + 16 : margin;
-    const availW = blk.kind === 'li' ? maxLineW - 16 : maxLineW;
+    const spaceAfter = blk.spaceAfterPt !== undefined ? blk.spaceAfterPt : blk.kind.startsWith('h') ? 8 : 5;
+    const extraIndent = blk.indentLeftPt ? Math.min(maxLineW * 0.45, blk.indentLeftPt) : 0;
+    const startX = (blk.kind === 'li' ? margin + 16 : margin) + extraIndent;
+    const availW = Math.max(80, maxLineW - (blk.kind === 'li' ? 16 : 0) - extraIndent);
 
     const firstRun = blk.runs[0];
-    const runs: WordRun[] = blk.listPrefix
-      ? [
-          {
-            text: blk.listPrefix,
-            bold: true,
-            italic: false,
-            underline: false,
-            strike: false,
-            color: firstRun?.color || '#1a1a1a',
-            fontFamily: firstRun?.fontFamily,
-            fontSizePt: firstRun?.fontSizePt,
-          },
-          ...blk.runs,
-        ]
-      : blk.runs;
+    const alreadyHasBullet = Boolean(firstRun?.text && /^\s*[•▪○●‣◦\-]/.test(firstRun.text));
+    const runs: WordRun[] =
+      blk.listPrefix && !alreadyHasBullet
+        ? [
+            {
+              text: blk.listPrefix,
+              bold: true,
+              italic: false,
+              underline: false,
+              strike: false,
+              color: firstRun?.color || '#1a1a1a',
+              fontFamily: firstRun?.fontFamily,
+              fontSizePt: firstRun?.fontSizePt,
+            },
+            ...blk.runs,
+          ]
+        : blk.runs;
 
     const tokens: Array<{ word: string; run: WordRun; isNewline?: boolean }> = [];
     for (const r of runs) {
@@ -1419,6 +1685,15 @@ export async function wordToPdfBytes(
       lineW += w;
     }
     flushLine();
+    if (blk.bottomBorderColor) {
+      curCtx.strokeStyle = blk.bottomBorderColor;
+      curCtx.lineWidth = blk.bottomBorderPt || 0.8;
+      curCtx.beginPath();
+      curCtx.moveTo(margin, cursorY + 2);
+      curCtx.lineTo(margin + maxLineW, cursorY + 2);
+      curCtx.stroke();
+      cursorY += 4;
+    }
     cursorY += spaceAfter;
   }
 

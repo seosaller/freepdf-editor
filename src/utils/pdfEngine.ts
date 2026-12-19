@@ -2,6 +2,8 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   PDFDocument,
+  PDFDict,
+  PDFNumber,
   StandardFonts,
   rgb,
   degrees,
@@ -290,14 +292,70 @@ function sampleSpanColorsAndBold(
   return { color, bgColor, boldFromPixels };
 }
 
+interface PdfFontCatalogEntry {
+  baseFont: string;
+  ascentRatio?: number;
+  descentRatio?: number;
+  bold: boolean;
+  italic: boolean;
+}
+
+async function extractPdfFontCatalog(bytes: Uint8Array): Promise<PdfFontCatalogEntry[]> {
+  const entries: PdfFontCatalogEntry[] = [];
+  try {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+      if (!(obj instanceof PDFDict)) continue;
+      const type = obj.get(PDFName.of('Type'))?.toString();
+      if (type !== '/Font') continue;
+      const baseFontRaw = obj.get(PDFName.of('BaseFont'))?.toString() || '';
+      const baseFont = baseFontRaw.replace(/^\//, '').replace(/^[A-Z]{6}\+/, '');
+      if (!baseFont) continue;
+
+      const fdObj = obj.lookupMaybe(PDFName.of('FontDescriptor'), PDFDict);
+      const ascObj = fdObj?.lookupMaybe(PDFName.of('Ascent'), PDFNumber);
+      const descObj = fdObj?.lookupMaybe(PDFName.of('Descent'), PDFNumber);
+      const wtObj = fdObj?.lookupMaybe(PDFName.of('FontWeight'), PDFNumber);
+      const flagsObj = fdObj?.lookupMaybe(PDFName.of('Flags'), PDFNumber);
+      const italicAngleObj = fdObj?.lookupMaybe(PDFName.of('ItalicAngle'), PDFNumber);
+
+      const flags = flagsObj ? flagsObj.asNumber() : 0;
+      const weight = wtObj ? wtObj.asNumber() : 400;
+      const italicAngle = italicAngleObj ? italicAngleObj.asNumber() : 0;
+      const rawLower = baseFont.toLowerCase();
+      const bold =
+        weight >= 600 ||
+        (flags & 0x40000) !== 0 ||
+        /bold|black|heavy|semibold|demi|medi|bd\b|-b\b/.test(rawLower);
+      const italic =
+        italicAngle !== 0 ||
+        (flags & 0x40) !== 0 ||
+        /italic|oblique|slant|-i\b/.test(rawLower);
+
+      entries.push({
+        baseFont,
+        ascentRatio: ascObj ? ascObj.asNumber() / 1000 : undefined,
+        descentRatio: descObj ? descObj.asNumber() / 1000 : undefined,
+        bold,
+        italic,
+      });
+    }
+  } catch {
+    // ignore exotic PDFs
+  }
+  return entries;
+}
+
 export async function loadPdfDocument(bytes: Uint8Array): Promise<{
   pages: PdfPageData[];
   documentFonts: FontOption[];
 }> {
   // Copy bytes because pdfjs transfers the buffer to worker
   const bufferCopy = bytes.slice();
-  const loadingTask = pdfjsLib.getDocument({ data: bufferCopy });
-  const pdf = await loadingTask.promise;
+  const [pdf, pdfFontCatalog] = await Promise.all([
+    pdfjsLib.getDocument({ data: bufferCopy }).promise,
+    extractPdfFontCatalog(bytes),
+  ]);
 
   const pages: PdfPageData[] = [];
   const docFontMap = new Map<string, FontOption>();
@@ -339,7 +397,9 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
       const baselineY = tx[5];
       const xPt = tx[4];
       const heightPt = fontSizePt * 1.05;
-      const styleObj = item.fontName ? styles[item.fontName] as { fontFamily?: string; ascent?: number } : undefined;
+      const styleObj = item.fontName
+        ? (styles[item.fontName] as { fontFamily?: string; ascent?: number; descent?: number })
+        : undefined;
       const ascentRatio =
         styleObj?.ascent && styleObj.ascent > 0.5 && styleObj.ascent < 1.15
           ? styleObj.ascent
@@ -365,11 +425,16 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
           };
           if (fObj?.name) realFontName = fObj.name;
           if (fObj?.systemFontInfo?.css) {
-            loadedFontCssPrefix = `${fObj.systemFontInfo.css}, `;
+            const cleanedCss = fObj.systemFontInfo.css
+              .split(',')
+              .map((s) => s.trim())
+              .filter((s) => s && !/^['"]?(g_d\d+_s?f\d+|f\d+)['"]?$/i.test(s))
+              .join(', ');
+            if (cleanedCss) loadedFontCssPrefix = `${cleanedCss}, `;
           } else if (
             fObj?.loadedName &&
             !fObj?.missingFile &&
-            !/^(g_d\d+_f\d+|f\d+|font\d+)$/i.test(fObj.loadedName)
+            !/^(g_d\d+_s?f\d+|f\d+|font\d+)$/i.test(fObj.loadedName)
           ) {
             loadedFontCssPrefix = `'${fObj.loadedName}', `;
           }
@@ -377,6 +442,23 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
           if (fObj?.italic) objItalic = true;
         } catch {
           // ignore if not resolved
+        }
+      }
+
+      // Recover real PDF BaseFont name/weight/italic from pdf-lib catalog when PDF.js uses synthetic IDs
+      if (/^(g_d\d+_s?f\d+|f\d+|font\d+)$/i.test(realFontName) && styleObj?.ascent) {
+        const match = pdfFontCatalog.find(
+          (c) =>
+            c.ascentRatio !== undefined &&
+            Math.abs(c.ascentRatio - styleObj.ascent!) <= 0.025 &&
+            (c.descentRatio === undefined ||
+              styleObj.descent === undefined ||
+              Math.abs(c.descentRatio - styleObj.descent) <= 0.025)
+        );
+        if (match) {
+          realFontName = match.baseFont;
+          if (match.bold) objBold = true;
+          if (match.italic) objItalic = true;
         }
       }
 
@@ -651,7 +733,24 @@ export async function exportEditedPdf(params: {
     }
 
     const { width: pageW, height: pageH } = pdfPage.getSize();
-    const pageEls = elements.filter((el) => el.pageId === p.id);
+    const rawPageEls = elements.filter((el) => el.pageId === p.id);
+    // Preserve untouched original PDF spans verbatim unless the user actually modified them
+    const pageEls = rawPageEls.filter((el) => {
+      if (el.type !== 'text' || !el.sourceSpanId) return true;
+      const orig = p.extractedSpans.find((s) => s.id === el.sourceSpanId);
+      if (!orig) return true;
+      const unchanged =
+        el.text === orig.text &&
+        Math.abs(el.xPt - orig.xPt) < 0.25 &&
+        Math.abs(el.yPt - orig.yPt) < 0.25 &&
+        el.fontFamilyLabel === orig.fontFamilyLabel &&
+        Math.abs(el.fontSizePt - orig.fontSizePt) < 0.05 &&
+        el.bold === orig.bold &&
+        el.italic === orig.italic &&
+        el.color.toUpperCase() === orig.color.toUpperCase() &&
+        !el.linkUrl;
+      return !unchanged;
+    });
 
     // 1. Tight whiteout/bg patches for edited original PDF text (never bleed onto table borders)
     for (const el of pageEls) {
