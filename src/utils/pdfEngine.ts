@@ -202,9 +202,9 @@ function sampleSpanInkColor(
     return bgLum < 90 ? '#FFFFFF' : '#000000';
   }
 
-  // Pick top 25% highest-contrast pixels to bypass anti-aliasing washout
+  // Pick top 8% highest-contrast core stroke pixels to bypass anti-aliasing washout on small 6-9pt text
   candidates.sort((a, b) => b.dist - a.dist);
-  const topCount = Math.max(1, Math.min(candidates.length, Math.ceil(candidates.length * 0.25)));
+  const topCount = Math.max(1, Math.min(candidates.length, Math.ceil(candidates.length * 0.08)));
   let sr = 0;
   let sg = 0;
   let sb = 0;
@@ -218,7 +218,7 @@ function sampleSpanInkColor(
   const b = Math.round(sb / topCount);
 
   const spread = Math.max(r, g, b) - Math.min(r, g, b);
-  if (r < 42 && g < 42 && b < 42 && spread < 18) return '#000000';
+  if (r < 72 && g < 72 && b < 72 && spread < 18) return '#000000';
   if (r > 235 && g > 235 && b > 235 && spread < 15) return '#FFFFFF';
 
   const toHex = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0');
@@ -301,7 +301,11 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
           if (fObj?.name) realFontName = fObj.name;
           if (fObj?.systemFontInfo?.css) {
             loadedFontCssPrefix = `${fObj.systemFontInfo.css}, `;
-          } else if (fObj?.loadedName && !fObj?.missingFile) {
+          } else if (
+            fObj?.loadedName &&
+            !fObj?.missingFile &&
+            !/^(g_d\d+_f\d+|f\d+|font\d+)$/i.test(fObj.loadedName)
+          ) {
             loadedFontCssPrefix = `'${fObj.loadedName}', `;
           }
           if (fObj?.bold || fObj?.black) objBold = true;
@@ -368,13 +372,15 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
       }
     }
 
-    // Compute horizontal scaleX matching PDF.js TextLayer so clicked DOM text never stretches wider/bigger than canvas
+    // Compute horizontal scaleX at 48px reference size to avoid tiny-font pixel rounding
     const measureCanvas = document.createElement('canvas');
     const measureCtx = measureCanvas.getContext('2d');
     for (const sp of merged) {
       if (measureCtx && sp.text.length > 1 && sp.widthPt > 8) {
-        measureCtx.font = `${sp.italic ? 'italic ' : ''}${sp.bold ? '700 ' : '400 '}${sp.fontSizePt}px ${sp.fontCss}`;
-        const domW = measureCtx.measureText(sp.text).width;
+        const refSize = 48;
+        const mScale = refSize / sp.fontSizePt;
+        measureCtx.font = `${sp.italic ? 'italic ' : ''}${sp.bold ? '700 ' : '400 '}${refSize}px ${sp.fontCss}`;
+        const domW = measureCtx.measureText(sp.text).width / mScale;
         if (domW > 0) {
           const ratio = sp.widthPt / domW;
           if (ratio >= 0.72 && ratio <= 1.25 && Math.abs(ratio - 1) > 0.025) {
@@ -471,7 +477,7 @@ function renderTextToPngBytes(el: TextOverlayElement): {
   heightPt: number;
   baselineFromTopPt: number;
 } {
-  const scale = 3;
+  const scale = 6;
   const lines = (el.text || '').split('\n');
   const fontSizePx = el.fontSizePt * scale;
   const lineHeightPx = fontSizePx * 1.2;
@@ -521,10 +527,12 @@ function renderTextToPngBytes(el: TextOverlayElement): {
 }
 
 function isStandardPdfFont(label: string): 'helvetica' | 'times' | 'courier' | null {
-  const low = label.toLowerCase();
-  if (low === 'helvetica' || low === 'arial' || low === 'liberation sans') return 'helvetica';
-  if (low === 'times new roman' || low === 'liberation serif') return 'times';
-  if (low === 'courier' || low === 'liberation mono') return 'courier';
+  const low = (label || '').toLowerCase();
+  if (low.includes('courier') || low.includes('consolas') || low.includes('mono')) return 'courier';
+  if (low.includes('times') || low.includes('liberation serif')) return 'times';
+  if (low.includes('helvetica') || low.includes('arial') || low.includes('arimo') || low.includes('liberation sans')) {
+    return 'helvetica';
+  }
   return null;
 }
 
@@ -575,8 +583,8 @@ export async function exportEditedPdf(params: {
       if (el.type === 'text' && el.replacesRect) {
         const rr = el.replacesRect;
         const baseY = el.baselineYPt !== undefined ? el.baselineYPt : rr.yPt + el.fontSizePt * 0.82;
-        const descender = Math.max(1.2, el.fontSizePt * 0.16);
-        const patchTop = baseY - el.fontSizePt * 0.84;
+        const descender = Math.max(1.0, el.fontSizePt * 0.16);
+        const patchTop = baseY - el.fontSizePt * 0.76;
         const patchBottom = baseY + descender;
         pdfPage.drawRectangle({
           x: rr.xPt - 0.5,

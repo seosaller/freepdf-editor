@@ -225,6 +225,7 @@ export function App() {
               onUploadFile={handleUploadFile}
               onStartBlank={handleStartBlank}
               onOpenUrlModal={() => setShowUrlModal(true)}
+              onSelectTool={handleSelectTool}
               onShowToast={showToast}
               isLoading={isLoadingPdf}
             />

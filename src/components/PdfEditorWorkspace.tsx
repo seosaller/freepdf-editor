@@ -1724,8 +1724,8 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                   if (el.type !== 'text' || !el.replacesRect) return null;
                   const rr = el.replacesRect;
                   const baseY = el.baselineYPt !== undefined ? el.baselineYPt : rr.yPt + el.fontSizePt * 0.82;
-                  const patchTop = baseY - el.fontSizePt * 0.84;
-                  const patchH = el.fontSizePt * 1.0;
+                  const patchTop = baseY - el.fontSizePt * 0.76;
+                  const patchH = el.fontSizePt * 0.92;
                   return (
                     <div
                       key={`patch-${el.id}`}
@@ -2325,6 +2325,10 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                   if (el.type !== 'text') return null;
                   const isSel = selectedId === el.id;
                   const isEdit = editingTextId === el.id;
+                  const renderTopPt =
+                    el.baselineYPt !== undefined && el.initialYPt !== undefined
+                      ? el.baselineYPt + (el.yPt - el.initialYPt) - el.fontSizePt * 0.80
+                      : el.yPt;
                   return (
                     <div
                       key={el.id}
@@ -2332,7 +2336,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                       style={{
                         position: 'absolute',
                         left: el.xPt * scale,
-                        top: el.yPt * scale,
+                        top: renderTopPt * scale,
                         minWidth: Math.max(24, el.widthPt * scale),
                         border: isSel && !isEdit ? '1px dashed #0282e5' : 'none',
                         padding: 0,

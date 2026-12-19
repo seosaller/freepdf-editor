@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { ActiveToolId } from '../types';
 import { SITE_CONFIG } from '../config/site';
 import {
   IconPdfFile,
@@ -13,14 +14,101 @@ interface UploadScreenProps {
   onUploadFile: (file: File) => void;
   onStartBlank: () => void;
   onOpenUrlModal: () => void;
+  onSelectTool: (tool: ActiveToolId) => void;
   onShowToast: (msg: string) => void;
   isLoading: boolean;
 }
+
+const MOST_POPULAR_TOOLS: Array<{
+  toolId: ActiveToolId;
+  title: string;
+  desc: string;
+  bg: string;
+  fg: string;
+  icon: string;
+  isEditor?: boolean;
+}> = [
+  {
+    toolId: 'edit',
+    title: 'PDF Editor',
+    desc: 'Edit PDF files for free. Fill & sign PDF. Add text, links, images and shapes. Edit existing PDF text. Annotate PDF',
+    bg: '#E6F2FD',
+    fg: '#2196F3',
+    icon: '✎',
+    isEditor: true,
+  },
+  {
+    toolId: 'compress',
+    title: 'Compress + OCR',
+    desc: 'Reduce the size of your PDF & add searchable OCR text',
+    bg: '#E3F5FC',
+    fg: '#0099CC',
+    icon: '⤢',
+  },
+  {
+    toolId: 'delete-pages',
+    title: 'Delete Pages',
+    desc: 'Remove pages from a PDF document',
+    bg: '#E8F3FC',
+    fg: '#1976D2',
+    icon: '🗑',
+  },
+  {
+    toolId: 'merge',
+    title: 'Merge',
+    desc: 'Combine multiple PDFs and images into one',
+    bg: '#E8F7EA',
+    fg: '#43A047',
+    icon: '⑂',
+  },
+  {
+    toolId: 'extract-pages',
+    title: 'Extract Pages',
+    desc: 'Get a new document containing only the desired pages',
+    bg: '#EDF7E4',
+    fg: '#689F38',
+    icon: '↗',
+  },
+  {
+    toolId: 'image-to-pdf',
+    title: 'Image to PDF',
+    desc: 'Convert JPG, PNG, and WEBP images into a PDF document',
+    bg: '#FCE8F3',
+    fg: '#D81B60',
+    icon: '🖼',
+  },
+  {
+    toolId: 'edit',
+    title: 'Fill & Sign',
+    desc: 'Add signature to PDF. Fill out PDF forms',
+    bg: '#E6F2FD',
+    fg: '#0282E5',
+    icon: '✍',
+    isEditor: true,
+  },
+  {
+    toolId: 'pdf-to-word',
+    title: 'PDF To Word',
+    desc: 'Convert from PDF to Word (.docx) preserving fonts & format',
+    bg: '#FFF0E5',
+    fg: '#EF6C00',
+    icon: 'W',
+  },
+  {
+    toolId: 'word-to-pdf',
+    title: 'Word To PDF',
+    desc: 'Convert Word (.docx) to PDF preserving fonts, links & layout',
+    bg: '#F3E8FD',
+    fg: '#7E57C2',
+    icon: 'W',
+  },
+];
 
 export const UploadScreen: React.FC<UploadScreenProps> = ({
   onUploadFile,
   onStartBlank,
   onOpenUrlModal,
+  onSelectTool,
   onShowToast,
   isLoading,
 }) => {
@@ -203,6 +291,45 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           Add text to PDF. Edit existing PDF text. Add image to PDF. Create links in PDF. Edit
           hyperlinks in PDF.
         </p>
+      </section>
+
+      <section className="most-popular-section">
+        <svg className="most-popular-wave" viewBox="0 0 1440 74" preserveAspectRatio="none">
+          <path d="M0,44 C260,8 460,54 740,26 C1020,-2 1240,38 1440,18 L1440,74 L0,74 Z" fill="#F6EFE6" />
+          <path d="M0,56 C290,22 500,62 780,34 C1040,8 1240,48 1440,28 L1440,74 L0,74 Z" fill="#F0E4D6" />
+        </svg>
+        <div className="most-popular-inner">
+          <h3 className="most-popular-heading">MOST POPULAR</h3>
+          <div className="most-popular-grid">
+            {MOST_POPULAR_TOOLS.map((item) => (
+              <button
+                key={item.title}
+                type="button"
+                className="most-popular-card"
+                onClick={() => {
+                  if (item.isEditor) {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    fileInputRef.current?.click();
+                  } else {
+                    onSelectTool(item.toolId);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+              >
+                <div className="most-popular-card-head">
+                  <span
+                    className="most-popular-icon"
+                    style={{ backgroundColor: item.bg, color: item.fg }}
+                  >
+                    {item.icon}
+                  </span>
+                  <span className="most-popular-title">{item.title}</span>
+                </div>
+                <div className="most-popular-desc">{item.desc}</div>
+              </button>
+            ))}
+          </div>
+        </div>
       </section>
     </div>
   );

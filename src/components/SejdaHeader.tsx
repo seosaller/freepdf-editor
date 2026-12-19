@@ -15,6 +15,7 @@ const TOOL_NAME_TO_ID: Record<string, ActiveToolId> = {
   'Fill & Sign': 'edit',
   'Create Forms': 'edit',
   'Compress': 'compress',
+  'Compress + OCR': 'compress',
   'OCR': 'compress',
   'Merge': 'merge',
   'Extract Pages': 'extract-pages',
@@ -22,6 +23,7 @@ const TOOL_NAME_TO_ID: Record<string, ActiveToolId> = {
   'PDF to Word': 'pdf-to-word',
   'Word to PDF': 'word-to-pdf',
   'JPG to PDF': 'image-to-pdf',
+  'Image to PDF': 'image-to-pdf',
 };
 
 const ALL_TOOLS_COLUMNS = [
@@ -29,11 +31,12 @@ const ALL_TOOLS_COLUMNS = [
     {
       title: 'RECENT',
       items: [
-        { name: 'Compress', color: '#E6F5FA', text: '#0099CC', icon: '⤢' },
+        { name: 'Compress + OCR', color: '#E6F5FA', text: '#0099CC', icon: '⤢' },
         { name: 'Edit', color: '#E6F2FD', text: '#0282E5', icon: '✎' },
         { name: 'Extract Pages', color: '#E9F8EB', text: '#4CAF50', icon: '↗' },
+        { name: 'Delete Pages', color: '#E6F2FD', text: '#0282E5', icon: '🗑' },
         { name: 'Merge', color: '#E9F8EB', text: '#4CAF50', icon: '⑂' },
-        { name: 'Crop', color: '#FCE8F3', text: '#D81B60', icon: '◰' },
+        { name: 'Image to PDF', color: '#F3E8FD', text: '#7E57C2', icon: '🖼' },
       ],
     },
   ],
@@ -194,11 +197,7 @@ export const SejdaHeader: React.FC<SejdaHeaderProps> = ({
               { id: 'edit', label: 'Edit' },
               { id: 'pdf-to-word', label: 'PDF to Word' },
               { id: 'word-to-pdf', label: 'Word to PDF' },
-              { id: 'extract-pages', label: 'Extract' },
-              { id: 'delete-pages', label: 'Delete Pages' },
               { id: 'compress', label: 'Compress + OCR' },
-              { id: 'merge', label: 'Merge' },
-              { id: 'image-to-pdf', label: 'Image to PDF' },
             ] as Array<{ id: ActiveToolId; label: string }>
           ).map((item) => (
             <button
@@ -207,7 +206,7 @@ export const SejdaHeader: React.FC<SejdaHeaderProps> = ({
               className="sejda-nav-link"
               style={{
                 color: activeTool === item.id ? '#00bb88' : undefined,
-                fontWeight: activeTool === item.id ? 600 : undefined,
+                fontWeight: activeTool === item.id ? 700 : undefined,
               }}
               onClick={() => {
                 if (item.id === 'edit' && activeTool === 'edit') {
