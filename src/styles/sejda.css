@@ -565,15 +565,15 @@ a:hover {
 .sejda-tool-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   background-color: #ffffff;
   color: #0282e5;
   border: 1px solid #0282e5;
-  padding: 6px 14px;
-  font-size: 14px;
+  padding: 8px 18px;
+  font-size: 15.5px;
   cursor: pointer;
   white-space: nowrap;
-  height: 34px;
+  height: 40px;
   margin-left: -1px;
   border-radius: 0;
   transition: background-color 0.12s, color 0.12s;
@@ -607,7 +607,7 @@ a:hover {
 }
 
 .sejda-tool-split-caret {
-  padding: 6px 7px;
+  padding: 8px 10px;
 }
 
 .sejda-dropdown-panel {
@@ -860,8 +860,8 @@ a:hover {
   color: #0282e5;
   border: 1px solid #0282e5;
   border-radius: 3px;
-  padding: 5px 12px;
-  font-size: 13px;
+  padding: 6px 15px;
+  font-size: 14.5px;
   cursor: pointer;
 }
 
@@ -879,7 +879,7 @@ a:hover {
 }
 
 .page-number-label {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 400;
   color: rgba(2, 130, 229, 0.6);
   line-height: 1;
@@ -893,8 +893,8 @@ a:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 39px;
-  height: 29px;
+  width: 44px;
+  height: 33px;
   background: #e8e8e8;
   color: #0282e5;
   border: 1px solid #0282e5;

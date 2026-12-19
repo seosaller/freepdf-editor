@@ -304,7 +304,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
   }, [dragMoveSession, setElements]);
 
   const getPageDisplayScale = (page: PdfPageData) => {
-    const maxPageW = Math.min(1380, Math.max(620, viewportWidth - 64));
+    const maxPageW = Math.min(1780, Math.max(620, viewportWidth - 76));
     return (maxPageW * page.zoom) / page.widthPt;
   };
 

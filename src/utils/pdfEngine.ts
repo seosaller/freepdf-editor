@@ -165,24 +165,23 @@ function sampleSpanColorsAndBold(
   const data = img.data;
   const toHex = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0');
 
-  // 1. Sample background from outside the text span ring (never inside letters!)
-  const ringPts: Array<[number, number]> = [];
+  // 1. Sample true background across horizontal mid-band & left/right margins (avoids top/bottom table border grey anti-aliasing)
+  const bgProbePts: Array<[number, number]> = [];
   const xStart = Math.max(0, Math.floor(xPt * scale));
   const xEnd = Math.min(w - 1, Math.ceil((xPt + widthPt) * scale));
-  const yTopOut = Math.max(0, Math.floor((yPt - 2.2) * scale));
-  const yBotOut = Math.min(h - 1, Math.ceil((yPt + heightPt + 1.8) * scale));
-  const xLeftOut = Math.max(0, Math.floor((xPt - 2.2) * scale));
-  const xRightOut = Math.min(w - 1, Math.ceil((xPt + widthPt + 2.2) * scale));
-  const yMid = Math.min(h - 1, Math.max(0, Math.floor((yPt + heightPt * 0.5) * scale)));
+  const xLeftOut = Math.max(0, Math.floor((xPt - 2.5) * scale));
+  const xRightOut = Math.min(w - 1, Math.ceil((xPt + widthPt + 2.5) * scale));
+  const yMid1 = Math.min(h - 1, Math.max(0, Math.floor((yPt + heightPt * 0.35) * scale)));
+  const yMid2 = Math.min(h - 1, Math.max(0, Math.floor((yPt + heightPt * 0.62) * scale)));
 
-  for (let frac = 0.15; frac <= 0.85; frac += 0.35) {
-    const rx = Math.min(w - 1, Math.max(0, Math.floor(xStart + (xEnd - xStart) * frac)));
-    ringPts.push([rx, yTopOut], [rx, yBotOut]);
+  for (let i = 0; i <= 10; i++) {
+    const rx = Math.min(w - 1, Math.max(0, Math.floor(xStart + ((xEnd - xStart) * i) / 10)));
+    bgProbePts.push([rx, yMid1], [rx, yMid2]);
   }
-  ringPts.push([xLeftOut, yMid], [xRightOut, yMid]);
+  bgProbePts.push([xLeftOut, yMid1], [xLeftOut, yMid2], [xRightOut, yMid1], [xRightOut, yMid2]);
 
   const bgSamples: Array<{ r: number; g: number; b: number; lum: number }> = [];
-  for (const [bx, by] of ringPts) {
+  for (const [bx, by] of bgProbePts) {
     const idx = (by * w + bx) * 4;
     const r = data[idx];
     const g = data[idx + 1];
@@ -190,16 +189,18 @@ function sampleSpanColorsAndBold(
     bgSamples.push({ r, g, b, lum: 0.299 * r + 0.587 * g + 0.114 * b });
   }
   bgSamples.sort((a, b) => a.lum - b.lum);
-  const nonBorder = bgSamples.filter((s) => s.lum > 60);
-  const pool = nonBorder.length >= 2 ? nonBorder : bgSamples;
-  const bgPick = pool[Math.floor(pool.length * 0.5)];
+  const nonInk = bgSamples.filter((s) => s.lum > 75);
+  const pool = nonInk.length >= 3 ? nonInk : bgSamples;
+  const bgPick = pool[Math.floor(pool.length * 0.55)];
+  const hasPureWhite = bgSamples.some((s) => s.r > 246 && s.g > 246 && s.b > 246);
   const bgR = bgPick.r;
   const bgG = bgPick.g;
   const bgB = bgPick.b;
   const bgLum = bgPick.lum;
   const bgSpread = Math.max(bgR, bgG, bgB) - Math.min(bgR, bgG, bgB);
+  const isNeutralGreyWithWhite = hasPureWhite && bgSpread < 10 && bgLum > 120;
   const bgColor =
-    bgR > 242 && bgG > 242 && bgB > 242 && bgSpread < 5
+    isNeutralGreyWithWhite || (bgR > 242 && bgG > 242 && bgB > 242 && bgSpread < 5)
       ? '#FFFFFF'
       : `#${toHex(bgR)}${toHex(bgG)}${toHex(bgB)}`.toUpperCase();
 
@@ -450,18 +451,34 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
 
       // Recover real PDF BaseFont name/weight/italic from pdf-lib catalog when PDF.js uses synthetic IDs
       if (/^(g_d\d+_s?f\d+|f\d+|font\d+)$/i.test(realFontName) && styleObj?.ascent) {
-        const match = pdfFontCatalog.find(
-          (c) =>
-            c.ascentRatio !== undefined &&
-            Math.abs(c.ascentRatio - styleObj.ascent!) <= 0.025 &&
-            (c.descentRatio === undefined ||
-              styleObj.descent === undefined ||
-              Math.abs(c.descentRatio - styleObj.descent) <= 0.025)
-        );
-        if (match) {
-          realFontName = match.baseFont;
-          if (match.bold) objBold = true;
-          if (match.italic) objItalic = true;
+        const wantFam = (styleObj.fontFamily || '').toLowerCase();
+        const isFontSerif = (bf: string) => /times|roman|georgia|cambria|garamond|palatino|serif/i.test(bf) && !/sans/i.test(bf);
+        const isFontMono = (bf: string) => /courier|consolas|mono|typewriter/i.test(bf);
+
+        let bestMatch: PdfFontCatalogEntry | null = null;
+        let bestDiff = Infinity;
+        for (const c of pdfFontCatalog) {
+          if (c.ascentRatio === undefined) continue;
+          if (wantFam === 'serif' && !isFontSerif(c.baseFont)) continue;
+          if (wantFam === 'sans-serif' && (isFontSerif(c.baseFont) || isFontMono(c.baseFont))) continue;
+          if (wantFam === 'monospace' && !isFontMono(c.baseFont)) continue;
+          const ascDiff = Math.abs(c.ascentRatio - styleObj.ascent);
+          const descDiff =
+            c.descentRatio !== undefined && styleObj.descent !== undefined
+              ? Math.abs(c.descentRatio - styleObj.descent)
+              : 0;
+          if (ascDiff <= 0.03 && descDiff <= 0.03) {
+            const totalDiff = ascDiff + descDiff;
+            if (totalDiff < bestDiff) {
+              bestDiff = totalDiff;
+              bestMatch = c;
+            }
+          }
+        }
+        if (bestMatch) {
+          realFontName = bestMatch.baseFont;
+          if (bestMatch.bold) objBold = true;
+          if (bestMatch.italic) objItalic = true;
         }
       }
 
@@ -474,8 +491,12 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
         fontSizePt,
         renderScale
       );
+      const hasResolvedRealFont =
+        Boolean(realFontName) && !/^(g_d\d+_s?f\d+|f\d+|font\d+)$/i.test(realFontName);
       const meta = mapFontNameToMeta(realFontName, styleObj?.fontFamily);
-      const finalBold = meta.bold || objBold || sampled.boldFromPixels || Boolean(styleObj?.ascent && styleObj.ascent > 1.03);
+      const finalBold = hasResolvedRealFont
+        ? meta.bold || objBold
+        : meta.bold || objBold || sampled.boldFromPixels || Boolean(styleObj?.ascent && styleObj.ascent > 1.03);
       const finalItalic = meta.italic || objItalic;
       const finalCss = loadedFontCssPrefix ? `${loadedFontCssPrefix}${meta.css}` : meta.css;
 
@@ -506,13 +527,15 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
       });
     }
 
-    // Merge contiguous spans on the same line ONLY when font, weight, italic, color, and font size match
+    // Merge contiguous spans on the same line ONLY when font, weight, italic, color, script direction, and font size match
+    const hasRtlScript = (t: string) => /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(t);
     rawSpans.sort((a, b) => (Math.abs(a.yPt - b.yPt) < 4 ? a.xPt - b.xPt : a.yPt - b.yPt));
     const merged: ExtractedTextSpan[] = [];
     for (const sp of rawSpans) {
       const prev = merged[merged.length - 1];
       if (
         prev &&
+        hasRtlScript(prev.text) === hasRtlScript(sp.text) &&
         Math.abs(prev.yPt - sp.yPt) <= Math.max(2.5, prev.fontSizePt * 0.3) &&
         Math.abs(prev.fontSizePt - sp.fontSizePt) <= 0.35 &&
         prev.bold === sp.bold &&
@@ -520,7 +543,7 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
         prev.color === sp.color &&
         prev.fontName === sp.fontName &&
         sp.xPt - (prev.xPt + prev.widthPt) >= -4 &&
-        sp.xPt - (prev.xPt + prev.widthPt) <= prev.fontSizePt * 1.1
+        sp.xPt - (prev.xPt + prev.widthPt) <= prev.fontSizePt * 0.72
       ) {
         const gap = sp.xPt - (prev.xPt + prev.widthPt);
         const spacer = gap > prev.fontSizePt * 0.18 && !prev.text.endsWith(' ') && !sp.text.startsWith(' ') ? ' ' : '';
