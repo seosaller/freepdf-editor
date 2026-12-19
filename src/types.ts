@@ -45,6 +45,7 @@ export interface ExtractedTextSpan {
   bold: boolean;
   italic: boolean;
   color: string;
+  bgColor?: string;
   scaleX?: number;
 }
 
@@ -84,6 +85,7 @@ export interface TextOverlayElement {
     widthPt: number;
     heightPt: number;
   };
+  replacesBgColor?: string;
   sourceSpanId?: string;
   scaleX?: number;
   baselineYPt?: number;

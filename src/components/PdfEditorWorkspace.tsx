@@ -278,7 +278,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
   }, [dragMoveSession, setElements]);
 
   const getPageDisplayScale = (page: PdfPageData) => {
-    const maxPageW = Math.min(1300, Math.max(540, viewportWidth - 140));
+    const maxPageW = Math.min(1380, Math.max(620, viewportWidth - 64));
     return (maxPageW * page.zoom) / page.widthPt;
   };
 
@@ -343,7 +343,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
         heightPt: patchH,
         borderWidth: 0,
         borderColor: 'transparent',
-        backgroundColor: '#FFFFFF',
+        backgroundColor: target.replacesBgColor || '#FFFFFF',
       };
       if (target.sourceSpanId) {
         setDeletedSpanIds((prev) => [...prev, target.sourceSpanId!]);
@@ -405,6 +405,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
         widthPt: span.widthPt,
         heightPt: span.heightPt,
       },
+      replacesBgColor: span.bgColor || '#FFFFFF',
       sourceSpanId: span.id,
       scaleX: span.scaleX,
       baselineYPt: span.baselineYPt,
@@ -904,6 +905,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
             align: 'left',
             color: sp.color,
             replacesRect: { xPt: sp.xPt, yPt: sp.yPt, widthPt: sp.widthPt, heightPt: sp.heightPt },
+            replacesBgColor: sp.bgColor || '#FFFFFF',
             sourceSpanId: sp.id,
             scaleX: sp.scaleX,
             baselineYPt: sp.baselineYPt,
@@ -1735,7 +1737,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                         top: patchTop * scale,
                         width: (rr.widthPt + 2) * scale,
                         height: patchH * scale,
-                        backgroundColor: '#FFFFFF',
+                        backgroundColor: el.replacesBgColor || '#FFFFFF',
                         pointerEvents: 'none',
                       }}
                     />
@@ -2387,7 +2389,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                           }}
                           onBlur={(e) => {
                             const txt = (e.currentTarget.innerText || '').trim();
-                            if (!txt) {
+                            if (!txt && !el.text.trim() && !el.replacesRect) {
                               deleteElement(el.id);
                             }
                           }}

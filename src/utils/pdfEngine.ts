@@ -143,44 +143,73 @@ export function mapPdfFontToWordFont(label: string, rawName?: string): string {
   return cleanLabel;
 }
 
-function sampleSpanInkColor(
+function sampleSpanColorsAndBold(
   img: ImageData | null,
   xPt: number,
   yPt: number,
   widthPt: number,
   heightPt: number,
+  fontSizePt: number,
   scale: number
-): string {
-  if (!img || widthPt <= 0.5 || heightPt <= 0.5) return '#000000';
+): { color: string; bgColor: string; boldFromPixels: boolean } {
+  if (!img || widthPt <= 0.5 || heightPt <= 0.5) {
+    return { color: '#000000', bgColor: '#FFFFFF', boldFromPixels: false };
+  }
   const w = img.width;
   const h = img.height;
-  const px0 = Math.max(0, Math.floor((xPt + Math.min(1, widthPt * 0.1)) * scale));
-  const px1 = Math.min(w - 1, Math.ceil((xPt + widthPt - Math.min(1, widthPt * 0.05)) * scale));
-  const py0 = Math.max(0, Math.floor((yPt + heightPt * 0.18) * scale));
-  const py1 = Math.min(h - 1, Math.ceil((yPt + heightPt * 0.82) * scale));
-  if (px1 <= px0 || py1 <= py0) return '#000000';
-
   const data = img.data;
-  // Estimate background color from top corners right outside or at corner of box
-  const bgSamples: [number, number, number][] = [];
-  const edgePts = [
-    [px0, py0],
-    [px1, py0],
-    [px0, py1],
-    [px1, py1],
-    [Math.floor((px0 + px1) / 2), py0],
-  ];
-  for (const [ex, ey] of edgePts) {
-    const idx = (ey * w + ex) * 4;
-    bgSamples.push([data[idx], data[idx + 1], data[idx + 2]]);
-  }
-  bgSamples.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
-  const [bgR, bgG, bgB] = bgSamples[Math.floor(bgSamples.length / 2)];
-  const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+  const toHex = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0');
 
-  const stepX = Math.max(1, Math.floor((px1 - px0) / 36));
+  // 1. Sample background from outside the text span ring (never inside letters!)
+  const ringPts: Array<[number, number]> = [];
+  const xStart = Math.max(0, Math.floor(xPt * scale));
+  const xEnd = Math.min(w - 1, Math.ceil((xPt + widthPt) * scale));
+  const yTopOut = Math.max(0, Math.floor((yPt - 2.2) * scale));
+  const yBotOut = Math.min(h - 1, Math.ceil((yPt + heightPt + 1.8) * scale));
+  const xLeftOut = Math.max(0, Math.floor((xPt - 2.2) * scale));
+  const xRightOut = Math.min(w - 1, Math.ceil((xPt + widthPt + 2.2) * scale));
+  const yMid = Math.min(h - 1, Math.max(0, Math.floor((yPt + heightPt * 0.5) * scale)));
+
+  for (let frac = 0.15; frac <= 0.85; frac += 0.35) {
+    const rx = Math.min(w - 1, Math.max(0, Math.floor(xStart + (xEnd - xStart) * frac)));
+    ringPts.push([rx, yTopOut], [rx, yBotOut]);
+  }
+  ringPts.push([xLeftOut, yMid], [xRightOut, yMid]);
+
+  const bgSamples: Array<{ r: number; g: number; b: number; lum: number }> = [];
+  for (const [bx, by] of ringPts) {
+    const idx = (by * w + bx) * 4;
+    const r = data[idx];
+    const g = data[idx + 1];
+    const b = data[idx + 2];
+    bgSamples.push({ r, g, b, lum: 0.299 * r + 0.587 * g + 0.114 * b });
+  }
+  bgSamples.sort((a, b) => a.lum - b.lum);
+  const nonBorder = bgSamples.filter((s) => s.lum > 60);
+  const pool = nonBorder.length >= 2 ? nonBorder : bgSamples;
+  const bgPick = pool[Math.floor(pool.length * 0.5)];
+  const bgR = bgPick.r;
+  const bgG = bgPick.g;
+  const bgB = bgPick.b;
+  const bgLum = bgPick.lum;
+  const bgSpread = Math.max(bgR, bgG, bgB) - Math.min(bgR, bgG, bgB);
+  const bgColor =
+    bgR > 242 && bgG > 242 && bgB > 242 && bgSpread < 5
+      ? '#FFFFFF'
+      : `#${toHex(bgR)}${toHex(bgG)}${toHex(bgB)}`.toUpperCase();
+
+  // 2. Scan inner glyph band for ink color + stroke thickness (boldness)
+  const px0 = Math.max(0, Math.floor((xPt + Math.min(0.8, widthPt * 0.05)) * scale));
+  const px1 = Math.min(w - 1, Math.ceil((xPt + widthPt - Math.min(0.5, widthPt * 0.03)) * scale));
+  const py0 = Math.max(0, Math.floor((yPt + heightPt * 0.16) * scale));
+  const py1 = Math.min(h - 1, Math.ceil((yPt + heightPt * 0.82) * scale));
+  if (px1 <= px0 || py1 <= py0) {
+    return { color: bgLum < 95 ? '#FFFFFF' : '#000000', bgColor, boldFromPixels: false };
+  }
+
+  const stepX = Math.max(1, Math.floor((px1 - px0) / 48));
   const stepY = Math.max(1, Math.floor((py1 - py0) / 14));
-  const candidates: { r: number; g: number; b: number; dist: number }[] = [];
+  const candidates: Array<{ r: number; g: number; b: number; dist: number }> = [];
 
   for (let py = py0; py <= py1; py += stepY) {
     for (let px = px0; px <= px1; px += stepX) {
@@ -188,6 +217,10 @@ function sampleSpanInkColor(
       const r = data[idx];
       const g = data[idx + 1];
       const b = data[idx + 2];
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      // On light/mid backgrounds (paper, cream, light blue, pink), ink cannot be pure white
+      if (bgLum > 110 && lum > bgLum + 18 && bgLum < 235) continue;
+      if (bgLum > 200 && lum > 220) continue;
       const dr = r - bgR;
       const dg = g - bgG;
       const db = b - bgB;
@@ -198,31 +231,63 @@ function sampleSpanInkColor(
     }
   }
 
-  if (candidates.length === 0) {
-    return bgLum < 90 ? '#FFFFFF' : '#000000';
+  let color = bgLum < 95 ? '#FFFFFF' : '#000000';
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => b.dist - a.dist);
+    const topCount = Math.max(1, Math.min(candidates.length, Math.ceil(candidates.length * 0.08)));
+    let sr = 0;
+    let sg = 0;
+    let sb = 0;
+    for (let k = 0; k < topCount; k++) {
+      sr += candidates[k].r;
+      sg += candidates[k].g;
+      sb += candidates[k].b;
+    }
+    const r = Math.round(sr / topCount);
+    const g = Math.round(sg / topCount);
+    const b = Math.round(sb / topCount);
+    const spread = Math.max(r, g, b) - Math.min(r, g, b);
+    if (r < 75 && g < 75 && b < 75 && spread < 20) color = '#000000';
+    else if (r > 232 && g > 232 && b > 232 && spread < 18 && bgLum < 120) color = '#FFFFFF';
+    else color = `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
   }
 
-  // Pick top 8% highest-contrast core stroke pixels to bypass anti-aliasing washout on small 6-9pt text
-  candidates.sort((a, b) => b.dist - a.dist);
-  const topCount = Math.max(1, Math.min(candidates.length, Math.ceil(candidates.length * 0.08)));
-  let sr = 0;
-  let sg = 0;
-  let sb = 0;
-  for (let k = 0; k < topCount; k++) {
-    sr += candidates[k].r;
-    sg += candidates[k].g;
-    sb += candidates[k].b;
+  // 3. Detect bold strokes directly from horizontal ink run widths (catches subset bold fonts like Arial-Black)
+  let totalRuns = 0;
+  let totalRunPx = 0;
+  const bandRows = [
+    Math.floor(py0 + (py1 - py0) * 0.35),
+    Math.floor(py0 + (py1 - py0) * 0.52),
+    Math.floor(py0 + (py1 - py0) * 0.68),
+  ];
+  const sampleEndPx = Math.min(px1, px0 + Math.round(140 * scale));
+  for (const ry of bandRows) {
+    let runLen = 0;
+    for (let px = px0; px <= sampleEndPx; px++) {
+      const idx = (ry * w + px) * 4;
+      const dr = data[idx] - bgR;
+      const dg = data[idx + 1] - bgG;
+      const db = data[idx + 2] - bgB;
+      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+      if (dist > 95) {
+        runLen++;
+      } else if (runLen > 0) {
+        if (runLen < fontSizePt * scale * 0.75) {
+          totalRuns++;
+          totalRunPx += Math.max(0.5, runLen - (fontSizePt < 10 ? 0.75 : 0.4));
+        }
+        runLen = 0;
+      }
+    }
+    if (runLen > 0 && runLen < fontSizePt * scale * 0.75) {
+      totalRuns++;
+      totalRunPx += Math.max(0.5, runLen - (fontSizePt < 10 ? 0.75 : 0.4));
+    }
   }
-  const r = Math.round(sr / topCount);
-  const g = Math.round(sg / topCount);
-  const b = Math.round(sb / topCount);
+  const avgRunRatio = totalRuns >= 4 ? (totalRunPx / totalRuns) / Math.max(4, fontSizePt * scale) : 0;
+  const boldFromPixels = avgRunRatio >= 0.21;
 
-  const spread = Math.max(r, g, b) - Math.min(r, g, b);
-  if (r < 72 && g < 72 && b < 72 && spread < 18) return '#000000';
-  if (r > 235 && g > 235 && b > 235 && spread < 15) return '#FFFFFF';
-
-  const toHex = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0');
-  return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
+  return { color, bgColor, boldFromPixels };
 }
 
 export async function loadPdfDocument(bytes: Uint8Array): Promise<{
@@ -315,8 +380,17 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
         }
       }
 
+      const sampled = sampleSpanColorsAndBold(
+        pagePixels,
+        xPt,
+        yPt,
+        widthPt,
+        Math.max(heightPt, fontSizePt * 1.05),
+        fontSizePt,
+        renderScale
+      );
       const meta = mapFontNameToMeta(realFontName, styleObj?.fontFamily);
-      const finalBold = meta.bold || objBold;
+      const finalBold = meta.bold || objBold || sampled.boldFromPixels || Boolean(styleObj?.ascent && styleObj.ascent > 1.03);
       const finalItalic = meta.italic || objItalic;
       const finalCss = loadedFontCssPrefix ? `${loadedFontCssPrefix}${meta.css}` : meta.css;
 
@@ -342,7 +416,8 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
         fontCss: finalCss,
         bold: finalBold,
         italic: finalItalic,
-        color: sampleSpanInkColor(pagePixels, xPt, yPt, widthPt, Math.max(heightPt, fontSizePt * 1.05), renderScale),
+        color: sampled.color,
+        bgColor: sampled.bgColor,
       });
     }
 
@@ -578,7 +653,7 @@ export async function exportEditedPdf(params: {
     const { width: pageW, height: pageH } = pdfPage.getSize();
     const pageEls = elements.filter((el) => el.pageId === p.id);
 
-    // 1. Tight whiteout patches for edited original PDF text (never bleed onto table borders)
+    // 1. Tight whiteout/bg patches for edited original PDF text (never bleed onto table borders)
     for (const el of pageEls) {
       if (el.type === 'text' && el.replacesRect) {
         const rr = el.replacesRect;
@@ -586,12 +661,13 @@ export async function exportEditedPdf(params: {
         const descender = Math.max(1.0, el.fontSizePt * 0.16);
         const patchTop = baseY - el.fontSizePt * 0.76;
         const patchBottom = baseY + descender;
+        const bgRgb = (el.replacesBgColor && hexToRgbValues(el.replacesBgColor)) || { r: 1, g: 1, b: 1 };
         pdfPage.drawRectangle({
           x: rr.xPt - 0.5,
           y: pageH - patchBottom,
           width: rr.widthPt + 2,
           height: patchBottom - patchTop,
-          color: rgb(1, 1, 1),
+          color: rgb(bgRgb.r, bgRgb.g, bgRgb.b),
         });
       }
     }

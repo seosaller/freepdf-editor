@@ -26,124 +26,47 @@ const TOOL_NAME_TO_ID: Record<string, ActiveToolId> = {
   'Image to PDF': 'image-to-pdf',
 };
 
-const ALL_TOOLS_COLUMNS = [
-  [
-    {
-      title: 'RECENT',
-      items: [
-        { name: 'Compress + OCR', color: '#E6F5FA', text: '#0099CC', icon: '⤢' },
-        { name: 'Edit', color: '#E6F2FD', text: '#0282E5', icon: '✎' },
-        { name: 'Extract Pages', color: '#E9F8EB', text: '#4CAF50', icon: '↗' },
-        { name: 'Delete Pages', color: '#E6F2FD', text: '#0282E5', icon: '🗑' },
-        { name: 'Merge', color: '#E9F8EB', text: '#4CAF50', icon: '⑂' },
-        { name: 'Image to PDF', color: '#F3E8FD', text: '#7E57C2', icon: '🖼' },
-      ],
-    },
-  ],
-  [
-    {
-      title: 'MERGE',
-      items: [
-        { name: 'Alternate & Mix', color: '#E9F8EB', text: '#4CAF50', icon: '⇄' },
-        { name: 'Merge', color: '#E9F8EB', text: '#4CAF50', icon: '⑂' },
-        { name: 'Organize', color: '#E9F8EB', text: '#4CAF50', icon: '⊞' },
-      ],
-    },
-    {
-      title: 'SPLIT',
-      items: [
-        { name: 'Extract Pages', color: '#E9F8EB', text: '#4CAF50', icon: '↗' },
-        { name: 'Split by pages', color: '#E9F8EB', text: '#4CAF50', icon: '◫' },
-        { name: 'Split by bookmarks', color: '#E9F8EB', text: '#4CAF50', icon: '⚑' },
-        { name: 'Split in half', color: '#E9F8EB', text: '#4CAF50', icon: '▥' },
-        { name: 'Split by size', color: '#E9F8EB', text: '#4CAF50', icon: '◔' },
-        { name: 'Split by text', color: '#E9F8EB', text: '#4CAF50', icon: 'A' },
-      ],
-    },
-  ],
+const ALL_TOOLS_COLUMNS: Array<
+  Array<{
+    title: string;
+    items: Array<{ name: string; color: string; text: string; icon: string; isNew?: boolean }>;
+  }>
+> = [
   [
     {
       title: 'EDIT & SIGN',
       items: [
         { name: 'Edit', color: '#E6F2FD', text: '#0282E5', icon: '✎' },
         { name: 'Fill & Sign', color: '#E6F2FD', text: '#0282E5', icon: '✍' },
-        { name: 'Create Forms', color: '#E6F2FD', text: '#0282E5', icon: '▤' },
         { name: 'Delete Pages', color: '#E6F2FD', text: '#0282E5', icon: '🗑' },
       ],
     },
+  ],
+  [
     {
-      title: 'COMPRESS',
-      items: [{ name: 'Compress', color: '#E6F5FA', text: '#0099CC', icon: '⤢' }],
-    },
-    {
-      title: 'SECURITY',
+      title: 'MERGE & SPLIT',
       items: [
-        { name: 'Protect', color: '#E8F3FC', text: '#1976D2', icon: '🔒' },
-        { name: 'Unlock', color: '#E8F3FC', text: '#1976D2', icon: '🔓' },
-        { name: 'Watermark', color: '#E8F3FC', text: '#1976D2', icon: '💧' },
-        { name: 'Flatten', color: '#E8F3FC', text: '#1976D2', icon: '⫶' },
-        { name: 'Redact', color: '#E8F3FC', text: '#1976D2', icon: '⊘', isNew: true },
+        { name: 'Merge', color: '#E9F8EB', text: '#4CAF50', icon: '⑂' },
+        { name: 'Extract Pages', color: '#E9F8EB', text: '#4CAF50', icon: '↗' },
       ],
     },
   ],
   [
     {
-      title: 'CONVERT FROM PDF',
+      title: 'CONVERT',
       items: [
-        { name: 'PDF to Excel', color: '#FFF0E5', text: '#EF6C00', icon: 'X' },
-        { name: 'PDF to JPG', color: '#FFF0E5', text: '#EF6C00', icon: '🖼' },
-        { name: 'PDF to PowerPoint', color: '#FFF0E5', text: '#EF6C00', icon: 'P' },
-        { name: 'PDF to Text', color: '#FFF0E5', text: '#EF6C00', icon: '≡' },
         { name: 'PDF to Word', color: '#FFF0E5', text: '#EF6C00', icon: 'W' },
-      ],
-    },
-    {
-      title: 'CONVERT TO PDF',
-      items: [
-        { name: 'HTML to PDF', color: '#F3E8FD', text: '#7E57C2', icon: '⟨⟩' },
-        { name: 'JPG to PDF', color: '#F3E8FD', text: '#7E57C2', icon: '🖼' },
         { name: 'Word to PDF', color: '#F3E8FD', text: '#7E57C2', icon: 'W' },
+        { name: 'Image to PDF', color: '#FCE8F3', text: '#D81B60', icon: '🖼' },
       ],
     },
   ],
   [
     {
-      title: 'OTHER',
+      title: 'COMPRESS & OCR',
       items: [
-        { name: 'Bates Numbering', color: '#FCE8F3', text: '#D81B60', icon: '#' },
-        { name: 'Create Bookmarks', color: '#FCE8F3', text: '#D81B60', icon: '🔖' },
-        { name: 'Crop', color: '#FCE8F3', text: '#D81B60', icon: '◰' },
-        { name: 'Edit Metadata', color: '#FCE8F3', text: '#D81B60', icon: 'ℹ' },
-        { name: 'Extract Images', color: '#FCE8F3', text: '#D81B60', icon: '↗' },
-        { name: 'Flip', color: '#FCE8F3', text: '#D81B60', icon: '⇄', isNew: true },
-        { name: 'Grayscale', color: '#FCE8F3', text: '#D81B60', icon: '◐' },
-        { name: 'Header & Footer', color: '#FCE8F3', text: '#D81B60', icon: 'H' },
-        { name: 'N-up', color: '#FCE8F3', text: '#D81B60', icon: '⊞' },
-        { name: 'Page Numbers', color: '#FCE8F3', text: '#D81B60', icon: '⇅' },
+        { name: 'Compress + OCR', color: '#E6F5FA', text: '#0099CC', icon: '⤢' },
       ],
-    },
-  ],
-  [
-    {
-      title: '\u00A0',
-      items: [
-        { name: 'Rename', color: '#FCE8F3', text: '#D81B60', icon: 'I' },
-        { name: 'Repair', color: '#FCE8F3', text: '#D81B60', icon: '🔧' },
-        { name: 'Resize', color: '#FCE8F3', text: '#D81B60', icon: '✥' },
-        { name: 'Rotate', color: '#FCE8F3', text: '#D81B60', icon: '↻' },
-        { name: 'Remove annotations', color: '#FCE8F3', text: '#D81B60', icon: '⌫', isNew: true },
-      ],
-    },
-    {
-      title: 'SCANS',
-      items: [
-        { name: 'Deskew', color: '#FCEAEA', text: '#D32F2F', icon: '⟋' },
-        { name: 'OCR', color: '#FCEAEA', text: '#D32F2F', icon: '⊡' },
-      ],
-    },
-    {
-      title: 'AUTOMATE',
-      items: [{ name: 'Workflows', color: '#EEEEEE', text: '#555555', icon: '⚙', isNew: true }],
     },
   ],
 ];
