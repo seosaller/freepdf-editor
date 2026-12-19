@@ -1677,13 +1677,16 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                     return (
                       <div
                         key={sp.id}
-                        title="Drag to move or click to edit text"
                         style={{
                           position: 'absolute',
                           left: sp.xPt * scale - 2,
                           top: sp.yPt * scale - 1,
                           width: sp.widthPt * scale + 4,
                           height: sp.heightPt * scale + 2,
+                          fontSize: sp.fontSizePt * scale,
+                          fontFamily: sp.fontCss,
+                          fontWeight: sp.bold ? 700 : 400,
+                          fontStyle: sp.italic ? 'italic' : 'normal',
                           cursor: 'move',
                           borderRadius: 1,
                         }}
