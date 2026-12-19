@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { PdfPageData } from '../types';
+import { ActiveToolId, PdfPageData } from '../types';
 import {
   IconCheckCircle,
   IconDownload,
@@ -18,6 +18,7 @@ interface ResultsScreenProps {
   onRenameFile: (newName: string) => void;
   onBackToEditing: () => void;
   onStartOver: () => void;
+  onSelectTool?: (tool: ActiveToolId) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -39,6 +40,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
   onRenameFile,
   onBackToEditing,
   onStartOver,
+  onSelectTool,
   onShowToast,
 }) => {
   const [editingName, setEditingName] = useState(false);
@@ -296,6 +298,9 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                 style={{ width: '100%' }}
                 onClick={() => {
                   if (tool.name === 'Edit') onBackToEditing();
+                  else if (tool.name === 'Compress') onSelectTool?.('compress');
+                  else if (tool.name === 'Extract Pages') onSelectTool?.('extract-pages');
+                  else if (tool.name === 'Merge') onSelectTool?.('merge');
                   else onShowToast(`${tool.name}: return to editor or download your updated PDF.`);
                 }}
               >

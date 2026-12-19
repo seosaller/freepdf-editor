@@ -1,3 +1,13 @@
+export type ActiveToolId =
+  | 'edit'
+  | 'merge'
+  | 'extract-pages'
+  | 'delete-pages'
+  | 'compress'
+  | 'image-to-pdf'
+  | 'pdf-to-word'
+  | 'word-to-pdf';
+
 export type ToolMode =
   | 'text'
   | 'link'

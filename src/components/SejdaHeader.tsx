@@ -1,11 +1,28 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { ActiveToolId } from '../types';
 import { SITE_CONFIG } from '../config/site';
 import { SejdaLogoSvg, IconAngleDown, IconGlobe } from './SejdaIcons';
 
 interface SejdaHeaderProps {
+  activeTool: ActiveToolId;
+  onSelectTool: (tool: ActiveToolId) => void;
   onResetToUpload: () => void;
   onShowToast: (msg: string) => void;
 }
+
+const TOOL_NAME_TO_ID: Record<string, ActiveToolId> = {
+  'Edit': 'edit',
+  'Fill & Sign': 'edit',
+  'Create Forms': 'edit',
+  'Compress': 'compress',
+  'OCR': 'compress',
+  'Merge': 'merge',
+  'Extract Pages': 'extract-pages',
+  'Delete Pages': 'delete-pages',
+  'PDF to Word': 'pdf-to-word',
+  'Word to PDF': 'word-to-pdf',
+  'JPG to PDF': 'image-to-pdf',
+};
 
 const ALL_TOOLS_COLUMNS = [
   [
@@ -129,6 +146,8 @@ const ALL_TOOLS_COLUMNS = [
 ];
 
 export const SejdaHeader: React.FC<SejdaHeaderProps> = ({
+  activeTool,
+  onSelectTool,
   onResetToUpload,
   onShowToast,
 }) => {
@@ -170,20 +189,35 @@ export const SejdaHeader: React.FC<SejdaHeaderProps> = ({
         </button>
 
         <nav className="sejda-nav-links">
-          {['Compress', 'Edit', 'Fill & Sign', 'Merge', 'Delete Pages', 'Crop'].map((item) => (
+          {(
+            [
+              { id: 'edit', label: 'Edit' },
+              { id: 'pdf-to-word', label: 'PDF to Word' },
+              { id: 'word-to-pdf', label: 'Word to PDF' },
+              { id: 'extract-pages', label: 'Extract' },
+              { id: 'delete-pages', label: 'Delete Pages' },
+              { id: 'compress', label: 'Compress + OCR' },
+              { id: 'merge', label: 'Merge' },
+              { id: 'image-to-pdf', label: 'Image to PDF' },
+            ] as Array<{ id: ActiveToolId; label: string }>
+          ).map((item) => (
             <button
-              key={item}
+              key={item.id}
               type="button"
               className="sejda-nav-link"
+              style={{
+                color: activeTool === item.id ? '#00bb88' : undefined,
+                fontWeight: activeTool === item.id ? 600 : undefined,
+              }}
               onClick={() => {
-                if (item === 'Edit') {
+                if (item.id === 'edit' && activeTool === 'edit') {
                   onResetToUpload();
                 } else {
-                  onShowToast(`Opened ${item} workspace (using PDF Editor engine)`);
+                  onSelectTool(item.id);
                 }
               }}
             >
-              {item}
+              {item.label}
             </button>
           ))}
         </nav>
@@ -235,8 +269,13 @@ export const SejdaHeader: React.FC<SejdaHeaderProps> = ({
                         className="all-tools-item"
                         onClick={() => {
                           setAllToolsOpen(false);
-                          if (item.name === 'Edit') onResetToUpload();
-                          else onShowToast(`${item.name} selected`);
+                          const mapped = TOOL_NAME_TO_ID[item.name];
+                          if (mapped) {
+                            if (mapped === 'edit' && activeTool === 'edit') onResetToUpload();
+                            else onSelectTool(mapped);
+                          } else {
+                            onShowToast(`${item.name} — coming soon! Try our 8 live tools in the top bar.`);
+                          }
                         }}
                       >
                         <span

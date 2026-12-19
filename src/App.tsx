@@ -1,15 +1,44 @@
 import React, { useState, useEffect } from 'react';
-import { AttachmentItem, EditorElement, FontOption, PdfPageData, SavedAsset } from './types';
+import { ActiveToolId, AttachmentItem, EditorElement, FontOption, PdfPageData, SavedAsset } from './types';
 import { SITE_CONFIG } from './config/site';
 import { createBlankPdfPage, exportEditedPdf, loadPdfDocument } from './utils/pdfEngine';
 import { createDefaultDraftStamp, createDefaultSampleSignature } from './utils/assets';
 import { SejdaHeader } from './components/SejdaHeader';
 import { UploadScreen } from './components/UploadScreen';
 import { PdfEditorWorkspace } from './components/PdfEditorWorkspace';
+import { PdfToolsSuite } from './components/PdfToolsSuite';
 import { ResultsScreen } from './components/ResultsScreen';
 import { WebUrlModal } from './components/Modals';
 
+const HASH_TO_TOOL: Record<string, ActiveToolId> = {
+  '#/pdf-editor': 'edit',
+  '#/pdf-to-word': 'pdf-to-word',
+  '#/word-to-pdf': 'word-to-pdf',
+  '#/extract-pages': 'extract-pages',
+  '#/delete-pages': 'delete-pages',
+  '#/compress-pdf': 'compress',
+  '#/merge-pdf': 'merge',
+  '#/image-to-pdf': 'image-to-pdf',
+};
+
+const TOOL_TO_HASH: Record<ActiveToolId, string> = {
+  'edit': '#/pdf-editor',
+  'pdf-to-word': '#/pdf-to-word',
+  'word-to-pdf': '#/word-to-pdf',
+  'extract-pages': '#/extract-pages',
+  'delete-pages': '#/delete-pages',
+  'compress': '#/compress-pdf',
+  'merge': '#/merge-pdf',
+  'image-to-pdf': '#/image-to-pdf',
+};
+
 export function App() {
+  const [activeTool, setActiveTool] = useState<ActiveToolId>(() => {
+    if (typeof window !== 'undefined' && HASH_TO_TOOL[window.location.hash]) {
+      return HASH_TO_TOOL[window.location.hash];
+    }
+    return 'edit';
+  });
   const [mode, setMode] = useState<'upload' | 'editor'>('upload');
   const [isLoadingPdf, setIsLoadingPdf] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -32,10 +61,31 @@ export function App() {
   };
 
   useEffect(() => {
+    const onHash = () => {
+      const mapped = HASH_TO_TOOL[window.location.hash];
+      if (mapped) setActiveTool(mapped);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(t);
   }, [toast]);
+
+  const handleSelectTool = (tool: ActiveToolId) => {
+    if (resultBlobUrl) URL.revokeObjectURL(resultBlobUrl);
+    setResultBlobUrl(null);
+    setActiveTool(tool);
+    if (typeof window !== 'undefined') {
+      window.location.hash = TOOL_TO_HASH[tool];
+    }
+    if (tool === 'edit') {
+      setMode('upload');
+    }
+  };
 
   const openBytesInEditor = async (bytes: Uint8Array, name: string) => {
     setIsLoadingPdf(true);
@@ -113,6 +163,7 @@ export function App() {
   const handleResetToUpload = () => {
     if (resultBlobUrl) URL.revokeObjectURL(resultBlobUrl);
     setResultBlobUrl(null);
+    setActiveTool('edit');
     setMode('upload');
     setPages([]);
     setElements([]);
@@ -122,62 +173,76 @@ export function App() {
   return (
     <div>
       <SejdaHeader
+        activeTool={activeTool}
+        onSelectTool={handleSelectTool}
         onResetToUpload={handleResetToUpload}
         onShowToast={showToast}
       />
 
-      {mode === 'editor' && (
-        <section className="sejda-hero" style={{ paddingTop: 4, paddingBottom: 14 }}>
-          <h1 style={{ marginTop: 4 }}>
-            Online PDF editor<span className="beta">FREE</span>
-          </h1>
-          <div className="h2-lookalike" style={{ marginBottom: 12 }}>
-            {SITE_CONFIG.tagline}
-          </div>
-        </section>
-      )}
-
-      {mode === 'upload' ? (
-        <UploadScreen
-          onUploadFile={handleUploadFile}
-          onStartBlank={handleStartBlank}
-          onOpenUrlModal={() => setShowUrlModal(true)}
+      {activeTool !== 'edit' ? (
+        <PdfToolsSuite
+          key={activeTool}
+          toolId={activeTool}
+          onSwitchTool={handleSelectTool}
           onShowToast={showToast}
-          isLoading={isLoadingPdf}
         />
       ) : (
-        <PdfEditorWorkspace
-          pages={pages}
-          setPages={setPages}
-          elements={elements}
-          setElements={setElements}
-          documentFonts={documentFonts}
-          stampsAndImages={stampsAndImages}
-          setStampsAndImages={setStampsAndImages}
-          signatures={signatures}
-          setSignatures={setSignatures}
-          attachments={attachments}
-          setAttachments={setAttachments}
-          onApplyChanges={handleApplyChanges}
-          isExporting={isExporting}
-          onShowToast={showToast}
-        />
-      )}
+        <>
+          {mode === 'editor' && (
+            <section className="sejda-hero" style={{ paddingTop: 4, paddingBottom: 14 }}>
+              <h1 style={{ marginTop: 4 }}>
+                Online PDF editor<span className="beta">FREE</span>
+              </h1>
+              <div className="h2-lookalike" style={{ marginBottom: 12 }}>
+                {SITE_CONFIG.tagline}
+              </div>
+            </section>
+          )}
 
-      {showUrlModal && (
-        <WebUrlModal onClose={() => setShowUrlModal(false)} onLoadUrl={handleLoadFromUrl} />
-      )}
+          {mode === 'upload' ? (
+            <UploadScreen
+              onUploadFile={handleUploadFile}
+              onStartBlank={handleStartBlank}
+              onOpenUrlModal={() => setShowUrlModal(true)}
+              onShowToast={showToast}
+              isLoading={isLoadingPdf}
+            />
+          ) : (
+            <PdfEditorWorkspace
+              pages={pages}
+              setPages={setPages}
+              elements={elements}
+              setElements={setElements}
+              documentFonts={documentFonts}
+              stampsAndImages={stampsAndImages}
+              setStampsAndImages={setStampsAndImages}
+              signatures={signatures}
+              setSignatures={setSignatures}
+              attachments={attachments}
+              setAttachments={setAttachments}
+              onApplyChanges={handleApplyChanges}
+              isExporting={isExporting}
+              onShowToast={showToast}
+            />
+          )}
 
-      {resultBlobUrl && (
-        <ResultsScreen
-          fileName={fileName}
-          pdfBlobUrl={resultBlobUrl}
-          previewPages={resultPreviewPages}
-          onRenameFile={(n) => setFileName(n)}
-          onBackToEditing={() => setResultBlobUrl(null)}
-          onStartOver={handleResetToUpload}
-          onShowToast={showToast}
-        />
+          {showUrlModal && (
+            <WebUrlModal onClose={() => setShowUrlModal(false)} onLoadUrl={handleLoadFromUrl} />
+          )}
+
+          {resultBlobUrl && (
+            <ResultsScreen
+              fileName={fileName}
+              pdfBlobUrl={resultBlobUrl}
+              previewPages={resultPreviewPages}
+              onRenameFile={(n) => setFileName(n)}
+              onBackToEditing={() => setResultBlobUrl(null)}
+              onStartOver={handleResetToUpload}
+              onSelectTool={handleSelectTool}
+              onShowToast={showToast}
+            />
+          )}
+        </>
       )}
 
       {toast && (
