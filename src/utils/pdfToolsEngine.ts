@@ -1,4 +1,5 @@
 import * as pdfjsLib from 'pdfjs-dist';
+import JSZip from 'jszip';
 import { PDFDocument, PDFArray, PDFName, PDFString, StandardFonts, rgb } from 'pdf-lib';
 import {
   AlignmentType,
@@ -12,7 +13,7 @@ import {
 } from 'docx';
 import mammoth from 'mammoth/mammoth.browser.js';
 import { createWorker } from 'tesseract.js';
-import { loadPdfDocument } from './pdfEngine';
+import { loadPdfDocument, mapPdfFontToWordFont } from './pdfEngine';
 
 export function parsePageRanges(input: string, totalPages: number): number[] {
   const result = new Set<number>();
@@ -510,8 +511,8 @@ export async function pdfToWordDocx(
               text: prefix + txt,
               bold: sp.bold,
               italics: sp.italic,
-              size: Math.max(14, Math.min(72, Math.round(sp.fontSizePt * 2))),
-              font: sp.fontFamilyLabel || 'Calibri',
+              size: Math.max(12, Math.min(96, Math.round(sp.fontSizePt * 2))),
+              font: mapPdfFontToWordFont(sp.fontFamilyLabel, sp.fontName),
               color: linkHref ? '0563C1' : sp.color && sp.color !== '#000000' ? sp.color.replace('#', '') : undefined,
               underline: linkHref ? {} : undefined,
             });
@@ -597,6 +598,10 @@ interface WordRun {
   underline: boolean;
   strike: boolean;
   color: string;
+  fontFamily?: string;
+  fontSizePt?: number;
+  highlight?: string;
+  hasExplicitSize?: boolean;
   href?: string;
 }
 
@@ -607,6 +612,431 @@ interface WordBlock {
   imgSrc?: string;
   listPrefix?: string;
   align?: 'left' | 'center' | 'right';
+}
+
+const WORD_HIGHLIGHT_MAP: Record<string, string> = {
+  yellow: '#FFF59D',
+  green: '#A5D6A7',
+  cyan: '#80DEEA',
+  magenta: '#F48FB1',
+  blue: '#90CAF9',
+  red: '#EF9A9A',
+  darkblue: '#5C6BC0',
+  darkcyan: '#4DB6AC',
+  darkgreen: '#66BB6A',
+  darkmagenta: '#BA68C8',
+  darkred: '#E57373',
+  darkyellow: '#FFD54F',
+  darkgray: '#B0BEC5',
+  lightgray: '#E0E0E0',
+};
+
+function mapWordFontToCss(fontFamily?: string): string {
+  const emoji = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"';
+  const raw = (fontFamily || '').trim();
+  if (!raw) return `Calibri, "Carlito", "Segoe UI", Arial, ${emoji}, sans-serif`;
+  const low = raw.toLowerCase();
+  if (low.includes('times')) return `'Times New Roman', 'Liberation Serif', Times, Georgia, ${emoji}, serif`;
+  if (low.includes('georgia')) return `Georgia, 'Times New Roman', ${emoji}, serif`;
+  if (low.includes('cambria')) return `Cambria, Georgia, 'Times New Roman', ${emoji}, serif`;
+  if (low.includes('garamond')) return `Garamond, 'Times New Roman', Georgia, ${emoji}, serif`;
+  if (low.includes('palatino')) return `'Palatino Linotype', Palatino, Georgia, ${emoji}, serif`;
+  if (low.includes('consolas')) return `Consolas, 'Courier New', monospace, ${emoji}`;
+  if (low.includes('courier') || low.includes('mono')) return `'Courier New', 'Liberation Mono', Courier, ${emoji}, monospace`;
+  if (low.includes('verdana')) return `Verdana, Geneva, ${emoji}, sans-serif`;
+  if (low.includes('tahoma')) return `Tahoma, Geneva, ${emoji}, sans-serif`;
+  if (low.includes('trebuchet')) return `'Trebuchet MS', Arial, ${emoji}, sans-serif`;
+  if (low.includes('segoe ui')) return `'Segoe UI', Tahoma, Arial, ${emoji}, sans-serif`;
+  if (low.includes('arial')) return `Arial, 'Arimo', 'Liberation Sans', Helvetica, ${emoji}, sans-serif`;
+  if (low.includes('helvetica')) return `'Helvetica Neue', Helvetica, Arial, ${emoji}, sans-serif`;
+  if (low.includes('calibri')) return `Calibri, 'Carlito', 'Segoe UI', Arial, ${emoji}, sans-serif`;
+  if (low.includes('comic')) return `'Comic Sans MS', cursive, ${emoji}, sans-serif`;
+  if (low.includes('impact')) return `Impact, Charcoal, ${emoji}, sans-serif`;
+  return `'${raw.replace(/'/g, '')}', Calibri, Arial, ${emoji}, sans-serif`;
+}
+
+function classifyPdfFallbackFont(fontFamily?: string): 'times' | 'courier' | 'helvetica' {
+  const low = (fontFamily || '').toLowerCase();
+  if (low.includes('courier') || low.includes('consolas') || low.includes('mono')) return 'courier';
+  if (low.includes('times') || low.includes('georgia') || low.includes('cambria') || low.includes('garamond') || low.includes('palatino') || low.includes('serif')) {
+    return 'times';
+  }
+  return 'helvetica';
+}
+
+function xmlDirectChildren(el: Element | null | undefined, localName: string): Element[] {
+  if (!el) return [];
+  const res: Element[] = [];
+  for (let i = 0; i < el.children.length; i++) {
+    const ch = el.children[i];
+    if (ch.localName === localName) res.push(ch);
+  }
+  return res;
+}
+
+function xmlFirstChild(el: Element | null | undefined, localName: string): Element | null {
+  if (!el) return null;
+  for (let i = 0; i < el.children.length; i++) {
+    const ch = el.children[i];
+    if (ch.localName === localName) return ch;
+  }
+  return null;
+}
+
+function xmlAttr(el: Element | null | undefined, localName: string): string | null {
+  if (!el) return null;
+  for (let i = 0; i < el.attributes.length; i++) {
+    const a = el.attributes[i];
+    if (a.localName === localName) return a.value;
+  }
+  return null;
+}
+
+function xmlBoolProp(rPr: Element | null, tagName: string): boolean | undefined {
+  const el = xmlFirstChild(rPr, tagName);
+  if (!el) return undefined;
+  const val = (xmlAttr(el, 'val') || '').toLowerCase();
+  if (val === '0' || val === 'false' || val === 'off' || val === 'none') return false;
+  return true;
+}
+
+interface OoxmlStylePartial {
+  fontFamily?: string;
+  fontSizePt?: number;
+  color?: string;
+  highlight?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  align?: 'left' | 'center' | 'right';
+}
+
+function parseOoxmlRPr(
+  rPr: Element | null,
+  themeFonts: { major?: string; minor?: string }
+): OoxmlStylePartial {
+  if (!rPr) return {};
+  const out: OoxmlStylePartial = {};
+
+  const rFonts = xmlFirstChild(rPr, 'rFonts');
+  if (rFonts) {
+    const explicit =
+      xmlAttr(rFonts, 'ascii') ||
+      xmlAttr(rFonts, 'hAnsi') ||
+      xmlAttr(rFonts, 'cs') ||
+      xmlAttr(rFonts, 'eastAsia');
+    if (explicit) {
+      out.fontFamily = explicit;
+    } else {
+      const theme = xmlAttr(rFonts, 'asciiTheme') || xmlAttr(rFonts, 'hAnsiTheme') || '';
+      if (theme.startsWith('major') && themeFonts.major) out.fontFamily = themeFonts.major;
+      else if (theme.startsWith('minor') && themeFonts.minor) out.fontFamily = themeFonts.minor;
+    }
+  }
+
+  const sz = xmlFirstChild(rPr, 'sz');
+  const szVal = xmlAttr(sz, 'val');
+  if (szVal) {
+    const halfPts = parseFloat(szVal);
+    if (!Number.isNaN(halfPts) && halfPts > 0) {
+      out.fontSizePt = halfPts / 2;
+    }
+  }
+
+  const colorEl = xmlFirstChild(rPr, 'color');
+  const colorVal = xmlAttr(colorEl, 'val');
+  if (colorVal && /^[0-9a-fA-F]{6}$/.test(colorVal)) {
+    out.color = `#${colorVal.toUpperCase()}`;
+  }
+
+  const hlEl = xmlFirstChild(rPr, 'highlight');
+  const hlVal = (xmlAttr(hlEl, 'val') || '').toLowerCase();
+  if (hlVal && WORD_HIGHLIGHT_MAP[hlVal]) {
+    out.highlight = WORD_HIGHLIGHT_MAP[hlVal];
+  } else {
+    const shdEl = xmlFirstChild(rPr, 'shd');
+    const fill = xmlAttr(shdEl, 'fill');
+    if (fill && /^[0-9a-fA-F]{6}$/.test(fill) && fill.toUpperCase() !== 'FFFFFF') {
+      out.highlight = `#${fill.toUpperCase()}`;
+    }
+  }
+
+  const b = xmlBoolProp(rPr, 'b');
+  if (b !== undefined) out.bold = b;
+  const i = xmlBoolProp(rPr, 'i');
+  if (i !== undefined) out.italic = i;
+  const u = xmlBoolProp(rPr, 'u');
+  if (u !== undefined) out.underline = u;
+  const strike = xmlBoolProp(rPr, 'strike') ?? xmlBoolProp(rPr, 'dstrike');
+  if (strike !== undefined) out.strike = strike;
+
+  return out;
+}
+
+function parseOoxmlAlign(pPr: Element | null): 'left' | 'center' | 'right' | undefined {
+  const jc = xmlFirstChild(pPr, 'jc');
+  const val = (xmlAttr(jc, 'val') || '').toLowerCase();
+  if (val === 'center') return 'center';
+  if (val === 'right' || val === 'end') return 'right';
+  if (val === 'left' || val === 'start' || val === 'both') return 'left';
+  return undefined;
+}
+
+interface OoxmlParagraph {
+  normText: string;
+  align?: 'left' | 'center' | 'right';
+  runs: WordRun[];
+}
+
+function mergeDefined(base: OoxmlStylePartial, over: OoxmlStylePartial): OoxmlStylePartial {
+  return {
+    fontFamily: over.fontFamily !== undefined ? over.fontFamily : base.fontFamily,
+    fontSizePt: over.fontSizePt !== undefined ? over.fontSizePt : base.fontSizePt,
+    color: over.color !== undefined ? over.color : base.color,
+    highlight: over.highlight !== undefined ? over.highlight : base.highlight,
+    bold: over.bold !== undefined ? over.bold : base.bold,
+    italic: over.italic !== undefined ? over.italic : base.italic,
+    underline: over.underline !== undefined ? over.underline : base.underline,
+    strike: over.strike !== undefined ? over.strike : base.strike,
+    align: over.align !== undefined ? over.align : base.align,
+  };
+}
+
+async function extractOoxmlParagraphStyles(arrayBuffer: ArrayBuffer): Promise<OoxmlParagraph[]> {
+  try {
+    const zip = await JSZip.loadAsync(arrayBuffer);
+    const parser = new DOMParser();
+
+    // 1. Theme fonts (minor/major Latin)
+    const themeFonts: { major?: string; minor?: string } = {};
+    const themeFile = zip.file('word/theme/theme1.xml');
+    if (themeFile) {
+      const themeXml = await themeFile.async('string');
+      const themeDoc = parser.parseFromString(themeXml, 'application/xml');
+      const majorEl = themeDoc.getElementsByTagNameNS('*', 'majorFont')[0];
+      const minorEl = themeDoc.getElementsByTagNameNS('*', 'minorFont')[0];
+      const majorLatin = xmlFirstChild(majorEl, 'latin');
+      const minorLatin = xmlFirstChild(minorEl, 'latin');
+      const maj = xmlAttr(majorLatin, 'typeface');
+      const min = xmlAttr(minorLatin, 'typeface');
+      if (maj) themeFonts.major = maj;
+      if (min) themeFonts.minor = min;
+    }
+
+    // 2. Styles & docDefaults
+    let docDefaults: OoxmlStylePartial = {
+      fontFamily: themeFonts.minor || 'Calibri',
+      color: '#1a1a1a',
+    };
+    const rawStyles = new Map<string, { basedOn?: string; props: OoxmlStylePartial }>();
+    let defaultParagraphStyleId = 'Normal';
+
+    const stylesFile = zip.file('word/styles.xml');
+    if (stylesFile) {
+      const stylesXml = await stylesFile.async('string');
+      const stylesDoc = parser.parseFromString(stylesXml, 'application/xml');
+      const docDefEl = stylesDoc.getElementsByTagNameNS('*', 'docDefaults')[0];
+      if (docDefEl) {
+        const rPrDef = xmlFirstChild(xmlFirstChild(docDefEl, 'rPrDefault'), 'rPr');
+        const pPrDef = xmlFirstChild(xmlFirstChild(docDefEl, 'pPrDefault'), 'pPr');
+        docDefaults = mergeDefined(docDefaults, {
+          ...parseOoxmlRPr(rPrDef, themeFonts),
+          align: parseOoxmlAlign(pPrDef),
+        });
+      }
+
+      const styleEls = Array.from(stylesDoc.getElementsByTagNameNS('*', 'style'));
+      for (const st of styleEls) {
+        const styleId = xmlAttr(st, 'styleId');
+        if (!styleId) continue;
+        if (xmlAttr(st, 'default') === '1' && xmlAttr(st, 'type') === 'paragraph') {
+          defaultParagraphStyleId = styleId;
+        }
+        const basedOn = xmlAttr(xmlFirstChild(st, 'basedOn'), 'val') || undefined;
+        const pPr = xmlFirstChild(st, 'pPr');
+        const rPr = xmlFirstChild(st, 'rPr');
+        rawStyles.set(styleId, {
+          basedOn,
+          props: {
+            ...parseOoxmlRPr(rPr, themeFonts),
+            align: parseOoxmlAlign(pPr),
+          },
+        });
+      }
+    }
+
+    const resolveStyle = (styleId?: string, visited = new Set<string>()): OoxmlStylePartial => {
+      if (!styleId || visited.has(styleId)) return {};
+      visited.add(styleId);
+      const entry = rawStyles.get(styleId);
+      if (!entry) return {};
+      const parentProps = entry.basedOn ? resolveStyle(entry.basedOn, visited) : {};
+      return mergeDefined(parentProps, entry.props);
+    };
+
+    // 3. Relationships for hyperlinks
+    const relsMap = new Map<string, string>();
+    const relsFile = zip.file('word/_rels/document.xml.rels');
+    if (relsFile) {
+      const relsXml = await relsFile.async('string');
+      const relsDoc = parser.parseFromString(relsXml, 'application/xml');
+      const relEls = Array.from(relsDoc.getElementsByTagNameNS('*', 'Relationship'));
+      for (const rel of relEls) {
+        const id = xmlAttr(rel, 'Id');
+        const target = xmlAttr(rel, 'Target');
+        const type = xmlAttr(rel, 'Type') || '';
+        if (id && target && type.endsWith('/hyperlink')) {
+          relsMap.set(id, target);
+        }
+      }
+    }
+
+    // 4. Document paragraphs in document order
+    const docFile = zip.file('word/document.xml');
+    if (!docFile) return [];
+    const docXml = await docFile.async('string');
+    const doc = parser.parseFromString(docXml, 'application/xml');
+    const pEls = Array.from(doc.getElementsByTagNameNS('*', 'p'));
+
+    const paragraphs: OoxmlParagraph[] = [];
+    for (const pEl of pEls) {
+      const pPr = xmlFirstChild(pEl, 'pPr');
+      const pStyleId = xmlAttr(xmlFirstChild(pPr, 'pStyle'), 'val') || defaultParagraphStyleId;
+      const inheritedPStyle = mergeDefined(docDefaults, resolveStyle(pStyleId));
+      const pRPr = parseOoxmlRPr(xmlFirstChild(pPr, 'rPr'), themeFonts);
+      const pBase = mergeDefined(inheritedPStyle, pRPr);
+      const align = parseOoxmlAlign(pPr) || pBase.align;
+
+      const runs: WordRun[] = [];
+      const pushRunElement = (rEl: Element, href?: string) => {
+        const rPr = xmlFirstChild(rEl, 'rPr');
+        const cStyleId = xmlAttr(xmlFirstChild(rPr, 'rStyle'), 'val') || undefined;
+        const cStyle = resolveStyle(cStyleId);
+        const rProps = parseOoxmlRPr(rPr, themeFonts);
+        const finalProps = mergeDefined(mergeDefined(pBase, cStyle), rProps);
+
+        let text = '';
+        for (let ci = 0; ci < rEl.children.length; ci++) {
+          const ch = rEl.children[ci];
+          if (ch.localName === 't') text += ch.textContent || '';
+          else if (ch.localName === 'tab') text += '    ';
+          else if (ch.localName === 'br' || ch.localName === 'cr') text += '\n';
+        }
+        if (!text) return;
+
+        const isLink = Boolean(href);
+        runs.push({
+          text,
+          bold: Boolean(finalProps.bold),
+          italic: Boolean(finalProps.italic),
+          underline: Boolean(finalProps.underline || isLink),
+          strike: Boolean(finalProps.strike),
+          color: isLink && !rProps.color ? '#0563C1' : finalProps.color || '#1a1a1a',
+          fontFamily: finalProps.fontFamily || docDefaults.fontFamily,
+          fontSizePt: finalProps.fontSizePt,
+          hasExplicitSize: Boolean(rProps.fontSizePt || cStyle.fontSizePt || pRPr.fontSizePt || inheritedPStyle.fontSizePt),
+          highlight: finalProps.highlight,
+          href,
+        });
+      };
+
+      for (let i = 0; i < pEl.children.length; i++) {
+        const child = pEl.children[i];
+        if (child.localName === 'r') {
+          pushRunElement(child);
+        } else if (child.localName === 'hyperlink') {
+          const rId = xmlAttr(child, 'id');
+          const href = (rId && relsMap.get(rId)) || undefined;
+          for (const subR of xmlDirectChildren(child, 'r')) {
+            pushRunElement(subR, href);
+          }
+        }
+      }
+
+      const normText = runs
+        .map((r) => r.text)
+        .join('')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (normText) {
+        paragraphs.push({ normText, align, runs });
+      }
+    }
+
+    return paragraphs;
+  } catch {
+    return [];
+  }
+}
+
+function normMatchText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function enrichBlocksWithOoxml(blocks: WordBlock[], xmlParagraphs: OoxmlParagraph[]): void {
+  if (xmlParagraphs.length === 0) return;
+  let cursor = 0;
+
+  const mergeHrefs = (xmlRuns: WordRun[], htmlRuns: WordRun[], forceBold?: boolean): WordRun[] => {
+    const htmlHref = htmlRuns.find((r) => r.href)?.href;
+    return xmlRuns.map((xr) => {
+      let href = xr.href;
+      if (!href && htmlHref && xr.text.trim()) {
+        const matched = htmlRuns.find((hr) => hr.href && (hr.text.includes(xr.text) || xr.text.includes(hr.text)));
+        if (matched) href = matched.href;
+      }
+      return {
+        ...xr,
+        bold: xr.bold || Boolean(forceBold),
+        underline: xr.underline || Boolean(href),
+        color: href && xr.color === '#1a1a1a' ? '#0563C1' : xr.color,
+        href,
+      };
+    });
+  };
+
+  const findMatch = (target: string): number => {
+    if (!target) return -1;
+    const limit = Math.min(xmlParagraphs.length, cursor + 20);
+    for (let j = cursor; j < limit; j++) {
+      const candidate = xmlParagraphs[j].normText;
+      if (candidate === target) return j;
+    }
+    for (let j = cursor; j < limit; j++) {
+      const candidate = xmlParagraphs[j].normText;
+      if (candidate && (candidate.includes(target) || target.includes(candidate))) return j;
+    }
+    return -1;
+  };
+
+  for (const blk of blocks) {
+    if (blk.kind === 'img') continue;
+
+    if (blk.kind === 'tr' && blk.cells) {
+      for (let c = 0; c < blk.cells.length; c++) {
+        const cellRuns = blk.cells[c];
+        const target = normMatchText(cellRuns.map((r) => r.text).join(''));
+        if (!target) continue;
+        const idx = findMatch(target);
+        if (idx !== -1) {
+          const isTh = cellRuns.some((r) => r.bold);
+          blk.cells[c] = mergeHrefs(xmlParagraphs[idx].runs, cellRuns, isTh);
+          cursor = idx + 1;
+        }
+      }
+      continue;
+    }
+
+    const target = normMatchText(blk.runs.map((r) => r.text).join(''));
+    const idx = findMatch(target);
+    if (idx !== -1) {
+      const xp = xmlParagraphs[idx];
+      blk.align = xp.align || blk.align;
+      blk.runs = mergeHrefs(xp.runs, blk.runs, blk.kind.startsWith('h'));
+      cursor = idx + 1;
+    }
+  }
 }
 
 function collectWordRuns(
@@ -725,21 +1155,32 @@ export async function wordToPdfBytes(
     onProgress?: (pct: number, status: string) => void;
   }
 ): Promise<{ pdfBytes: Uint8Array; htmlPreview: string }> {
-  options?.onProgress?.(18, 'Parsing Word (.docx) formatting, links, images & bullets...');
-  const { value: htmlPreview } = await mammoth.convertToHtml({ arrayBuffer });
+  options?.onProgress?.(18, 'Parsing Word (.docx) fonts, colors, sizes, links, images & bullets...');
+  const [{ value: htmlPreview }, xmlParagraphs] = await Promise.all([
+    mammoth.convertToHtml({ arrayBuffer }),
+    extractOoxmlParagraphStyles(arrayBuffer),
+  ]);
   const blocks = parseMammothHtmlRich(htmlPreview);
+  enrichBlocksWithOoxml(blocks, xmlParagraphs);
 
   const pageW = options?.pageSize === 'letter' ? 612 : 595.28;
   const pageH = options?.pageSize === 'letter' ? 792 : 841.89;
   const scale = 2.5;
   const margin = 52;
   const maxLineW = pageW - margin * 2;
-  const fontStack = 'Calibri, "Segoe UI", Arial, "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
 
   interface PageCanvasRecord {
     canvas: HTMLCanvasElement;
     links: Array<{ xPt: number; yPt: number; wPt: number; hPt: number; url: string }>;
-    invisibleText: Array<{ text: string; xPt: number; yPt: number; size: number }>;
+    invisibleText: Array<{
+      text: string;
+      xPt: number;
+      yPt: number;
+      size: number;
+      fontKind: 'times' | 'courier' | 'helvetica';
+      bold: boolean;
+      italic: boolean;
+    }>;
   }
 
   const pageRecords: PageCanvasRecord[] = [];
@@ -789,32 +1230,80 @@ export async function wordToPdfBytes(
     if (blk.kind === 'tr' && blk.cells) {
       const colCount = Math.max(1, blk.cells.length);
       const colW = maxLineW / colCount;
-      const rowH = 24;
+      const cellMaxSize = blk.cells.reduce((mx, cr) => {
+        for (const r of cr) mx = Math.max(mx, r.fontSizePt || 10.5);
+        return mx;
+      }, 10.5);
+      const rowH = Math.max(24, Math.ceil(cellMaxSize * 1.45 + 10));
       ensureSpace(rowH + 4);
       blk.cells.forEach((cellRuns, cIdx) => {
         const cx = margin + cIdx * colW;
         curCtx.strokeStyle = '#CCCCCC';
         curCtx.lineWidth = 0.8;
         curCtx.strokeRect(cx, cursorY, colW, rowH);
-        const cellText = cellRuns.map((r) => r.text).join('').trim();
-        const isBold = cellRuns.some((r) => r.bold);
-        curCtx.font = `${isBold ? '700 ' : '400 '}10.5px ${fontStack}`;
-        curCtx.fillStyle = '#1a1a1a';
-        curCtx.textBaseline = 'top';
-        curCtx.fillText(cellText, cx + 6, cursorY + 6, colW - 12);
+        let runX = cx + 6;
+        const maxCellX = cx + colW - 6;
+        for (const r of cellRuns) {
+          if (runX >= maxCellX) break;
+          const rSize = Math.min(18, r.fontSizePt || 10.5);
+          const rFont = mapWordFontToCss(r.fontFamily);
+          curCtx.font = `${r.italic ? 'italic ' : ''}${r.bold ? '700 ' : '400 '}${rSize}px ${rFont}`;
+          curCtx.fillStyle = r.color || '#1a1a1a';
+          curCtx.textBaseline = 'top';
+          const availCellW = Math.max(8, maxCellX - runX);
+          const measuredW = curCtx.measureText(r.text).width;
+          const drawW = Math.min(measuredW, availCellW);
+          const cellTop = cursorY + Math.max(4, (rowH - rSize * 1.2) / 2);
+          if (r.highlight) {
+            curCtx.fillStyle = r.highlight;
+            curCtx.fillRect(runX, cellTop - 1, drawW, rSize * 1.2);
+            curCtx.fillStyle = r.color || '#1a1a1a';
+          }
+          curCtx.fillText(r.text, runX, cellTop, availCellW);
+          if (r.href) {
+            curPage.links.push({ xPt: runX, yPt: cellTop, wPt: drawW, hPt: rSize * 1.3, url: r.href });
+          }
+          const safeAscii = sanitizeWinAnsi(r.text);
+          if (safeAscii) {
+            curPage.invisibleText.push({
+              text: safeAscii,
+              xPt: runX,
+              yPt: cellTop + rSize,
+              size: rSize,
+              fontKind: classifyPdfFallbackFont(r.fontFamily),
+              bold: r.bold,
+              italic: r.italic,
+            });
+          }
+          runX += drawW;
+        }
       });
       cursorY += rowH;
       continue;
     }
 
-    const fontSize = blk.kind === 'h1' ? 20 : blk.kind === 'h2' ? 16 : blk.kind === 'h3' ? 13.5 : 11;
-    const lineH = fontSize * 1.44;
+    const blockDefaultSize = blk.kind === 'h1' ? 20 : blk.kind === 'h2' ? 16 : blk.kind === 'h3' ? 13.5 : 11;
+    const getRunSize = (r: WordRun) => r.fontSizePt || blockDefaultSize;
+    const getRunCss = (r: WordRun) => `${r.italic ? 'italic ' : ''}${r.bold ? '700 ' : '400 '}${getRunSize(r)}px ${mapWordFontToCss(r.fontFamily)}`;
     const spaceAfter = blk.kind.startsWith('h') ? 9 : 6;
     const startX = blk.kind === 'li' ? margin + 16 : margin;
     const availW = blk.kind === 'li' ? maxLineW - 16 : maxLineW;
 
+    const firstRun = blk.runs[0];
     const runs: WordRun[] = blk.listPrefix
-      ? [{ text: blk.listPrefix, bold: true, italic: false, underline: false, strike: false, color: '#1a1a1a' }, ...blk.runs]
+      ? [
+          {
+            text: blk.listPrefix,
+            bold: true,
+            italic: false,
+            underline: false,
+            strike: false,
+            color: firstRun?.color || '#1a1a1a',
+            fontFamily: firstRun?.fontFamily,
+            fontSizePt: firstRun?.fontSizePt,
+          },
+          ...blk.runs,
+        ]
       : blk.runs;
 
     const tokens: Array<{ word: string; run: WordRun; isNewline?: boolean }> = [];
@@ -833,41 +1322,83 @@ export async function wordToPdfBytes(
 
     const flushLine = () => {
       if (lineTokens.length === 0) return;
+      while (lineTokens.length > 0 && !lineTokens[lineTokens.length - 1].word.trim()) {
+        lineTokens.pop();
+      }
+      if (lineTokens.length === 0) {
+        lineW = 0;
+        return;
+      }
+
+      let maxLineFontSize = blockDefaultSize;
+      let actualLineW = 0;
+      const widths = lineTokens.map((tk) => {
+        const sz = getRunSize(tk.run);
+        if (sz > maxLineFontSize) maxLineFontSize = sz;
+        curCtx.font = getRunCss(tk.run);
+        const w = curCtx.measureText(tk.word).width;
+        actualLineW += w;
+        return w;
+      });
+      const lineH = maxLineFontSize * 1.44;
       ensureSpace(lineH);
+
       let x = startX;
-      for (const tk of lineTokens) {
+      if (blk.align === 'center') {
+        x = startX + Math.max(0, (availW - actualLineW) / 2);
+      } else if (blk.align === 'right') {
+        x = startX + Math.max(0, availW - actualLineW);
+      }
+
+      lineTokens.forEach((tk, tIdx) => {
         const r = tk.run;
-        curCtx.font = `${r.italic ? 'italic ' : ''}${r.bold ? '700 ' : '400 '}${fontSize}px ${fontStack}`;
+        const rSize = getRunSize(r);
+        const yPos = cursorY + (maxLineFontSize - rSize) * 0.85;
+        const w = widths[tIdx];
+
+        if (r.highlight && tk.word) {
+          curCtx.fillStyle = r.highlight;
+          curCtx.fillRect(x, yPos - 1, w, rSize * 1.2);
+        }
+
+        curCtx.font = getRunCss(r);
         curCtx.fillStyle = r.color || '#1a1a1a';
         curCtx.textBaseline = 'top';
-        curCtx.fillText(tk.word, x, cursorY);
-        const w = curCtx.measureText(tk.word).width;
+        curCtx.fillText(tk.word, x, yPos);
 
-        if (r.underline) {
+        if (r.underline && tk.word.trim()) {
           curCtx.strokeStyle = r.color || '#1a1a1a';
-          curCtx.lineWidth = 0.8;
+          curCtx.lineWidth = Math.max(0.7, rSize * 0.065);
           curCtx.beginPath();
-          curCtx.moveTo(x, cursorY + fontSize + 1);
-          curCtx.lineTo(x + w, cursorY + fontSize + 1);
+          curCtx.moveTo(x, yPos + rSize + 1);
+          curCtx.lineTo(x + w, yPos + rSize + 1);
           curCtx.stroke();
         }
-        if (r.strike) {
+        if (r.strike && tk.word.trim()) {
           curCtx.strokeStyle = r.color || '#1a1a1a';
-          curCtx.lineWidth = 0.8;
+          curCtx.lineWidth = Math.max(0.7, rSize * 0.065);
           curCtx.beginPath();
-          curCtx.moveTo(x, cursorY + fontSize * 0.55);
-          curCtx.lineTo(x + w, cursorY + fontSize * 0.55);
+          curCtx.moveTo(x, yPos + rSize * 0.55);
+          curCtx.lineTo(x + w, yPos + rSize * 0.55);
           curCtx.stroke();
         }
-        if (r.href) {
-          curPage.links.push({ xPt: x, yPt: cursorY, wPt: w, hPt: lineH, url: r.href });
+        if (r.href && tk.word.trim()) {
+          curPage.links.push({ xPt: x, yPt: yPos, wPt: w, hPt: lineH, url: r.href });
         }
         const safeAscii = sanitizeWinAnsi(tk.word);
-        if (safeAscii) {
-          curPage.invisibleText.push({ text: safeAscii, xPt: x, yPt: cursorY + fontSize, size: fontSize });
+        if (safeAscii && safeAscii.trim()) {
+          curPage.invisibleText.push({
+            text: safeAscii,
+            xPt: x,
+            yPt: yPos + rSize,
+            size: rSize,
+            fontKind: classifyPdfFallbackFont(r.fontFamily),
+            bold: r.bold,
+            italic: r.italic,
+          });
         }
         x += w;
-      }
+      });
       cursorY += lineH;
       lineTokens = [];
       lineW = 0;
@@ -878,8 +1409,7 @@ export async function wordToPdfBytes(
         flushLine();
         continue;
       }
-      const r = tk.run;
-      curCtx.font = `${r.italic ? 'italic ' : ''}${r.bold ? '700 ' : '400 '}${fontSize}px ${fontStack}`;
+      curCtx.font = getRunCss(tk.run);
       const w = curCtx.measureText(tk.word).width;
       if (lineW + w > availW && lineTokens.length > 0 && tk.word.trim()) {
         flushLine();
@@ -894,7 +1424,26 @@ export async function wordToPdfBytes(
 
   options?.onProgress?.(88, 'Packaging PDF with clickable links & searchable text...');
   const pdfDoc = await PDFDocument.create();
-  const stdFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const pdfFonts = {
+    helvetica: {
+      normal: await pdfDoc.embedFont(StandardFonts.Helvetica),
+      bold: await pdfDoc.embedFont(StandardFonts.HelveticaBold),
+      italic: await pdfDoc.embedFont(StandardFonts.HelveticaOblique),
+      boldItalic: await pdfDoc.embedFont(StandardFonts.HelveticaBoldOblique),
+    },
+    times: {
+      normal: await pdfDoc.embedFont(StandardFonts.TimesRoman),
+      bold: await pdfDoc.embedFont(StandardFonts.TimesRomanBold),
+      italic: await pdfDoc.embedFont(StandardFonts.TimesRomanItalic),
+      boldItalic: await pdfDoc.embedFont(StandardFonts.TimesRomanBoldItalic),
+    },
+    courier: {
+      normal: await pdfDoc.embedFont(StandardFonts.Courier),
+      bold: await pdfDoc.embedFont(StandardFonts.CourierBold),
+      italic: await pdfDoc.embedFont(StandardFonts.CourierOblique),
+      boldItalic: await pdfDoc.embedFont(StandardFonts.CourierBoldOblique),
+    },
+  };
 
   for (const rec of pageRecords) {
     const pdfPage = pdfDoc.addPage([pageW, pageH]);
@@ -902,13 +1451,22 @@ export async function wordToPdfBytes(
     const embedded = await pdfDoc.embedPng(pngBytes);
     pdfPage.drawImage(embedded, { x: 0, y: 0, width: pageW, height: pageH });
 
-    // Searchable text layer
+    // Searchable text layer preserving font family classification & style
     for (const it of rec.invisibleText) {
+      const fam = pdfFonts[it.fontKind];
+      const f =
+        it.bold && it.italic
+          ? fam.boldItalic
+          : it.bold
+          ? fam.bold
+          : it.italic
+          ? fam.italic
+          : fam.normal;
       pdfPage.drawText(it.text, {
         x: it.xPt,
         y: Math.max(2, pageH - it.yPt),
         size: it.size,
-        font: stdFont,
+        font: f,
         color: rgb(0, 0, 0),
         opacity: 0,
       });

@@ -28,25 +28,74 @@ function mapFontNameToMeta(fontName: string, styleFamily?: string): {
 } {
   const cleanName = (fontName || '').replace(/^[A-Z]{6}\+/, '');
   const raw = `${cleanName} ${styleFamily || ''}`.toLowerCase();
+  const normalized = raw.replace(/[^a-z0-9]/g, '');
   const bold = /bold|black|heavy|semibold|demi|bd\b|-b\b/.test(raw);
   const italic = /italic|oblique|slant|-i\b/.test(raw);
 
-  if (raw.includes('courier') || raw.includes('mono') || raw.includes('consol')) {
-    return { label: 'Courier', css: "'Courier New', Courier, monospace", bold, italic };
+  if (normalized.includes('consolas')) {
+    return { label: 'Consolas', css: "Consolas, 'Courier New', monospace", bold, italic };
   }
-  if (raw.includes('times') || (raw.includes('serif') && !raw.includes('sans'))) {
+  if (raw.includes('courier') || raw.includes('mono') || raw.includes('typewriter')) {
+    return { label: 'Courier New', css: "'Courier New', Courier, monospace", bold, italic };
+  }
+  if (raw.includes('georgia')) {
+    return { label: 'Georgia', css: "Georgia, 'DejaVu Serif', serif", bold, italic };
+  }
+  if (raw.includes('cambria') || raw.includes('caladea')) {
+    return { label: 'Cambria', css: "Cambria, Georgia, serif", bold, italic };
+  }
+  if (raw.includes('garamond')) {
+    return { label: 'Garamond', css: "Garamond, 'Times New Roman', serif", bold, italic };
+  }
+  if (raw.includes('palatino') || raw.includes('bookantiqua') || raw.includes('book antiqua')) {
+    return { label: 'Palatino Linotype', css: "'Palatino Linotype', Palatino, Georgia, serif", bold, italic };
+  }
+  if (raw.includes('times') || raw.includes('nimbusroman') || (raw.includes('serif') && !raw.includes('sans') && !raw.includes('dejavu'))) {
     return { label: 'Times New Roman', css: "'Times New Roman', Times, serif", bold, italic };
   }
-  if (raw.includes('arial') || raw.includes('liberation sans')) {
-    return { label: 'Arial', css: "'Arimo', 'Liberation Sans', Arial, sans-serif", bold, italic };
+  if (raw.includes('dejavu serif') || raw.includes('dejavuserif')) {
+    return { label: 'Georgia', css: "'DejaVu Serif', Georgia, serif", bold, italic };
+  }
+  if (raw.includes('verdana')) {
+    return { label: 'Verdana', css: "Verdana, Geneva, sans-serif", bold, italic };
+  }
+  if (raw.includes('tahoma')) {
+    return { label: 'Tahoma', css: "Tahoma, Geneva, sans-serif", bold, italic };
+  }
+  if (raw.includes('trebuchet')) {
+    return { label: 'Trebuchet MS', css: "'Trebuchet MS', Helvetica, sans-serif", bold, italic };
+  }
+  if (normalized.includes('segoeui') || raw.includes('segoe ui')) {
+    return { label: 'Segoe UI', css: "'Segoe UI', Tahoma, Geneva, sans-serif", bold, italic };
   }
   if (raw.includes('calibri') || raw.includes('carlito')) {
-    return { label: 'Calibri', css: "'Carlito', Calibri, sans-serif", bold, italic };
+    return { label: 'Calibri', css: "Calibri, 'Carlito', sans-serif", bold, italic };
   }
-  if (raw.includes('georgia') || raw.includes('dejavu serif')) {
-    return { label: 'DejaVu Serif', css: "'DejaVu Serif', Georgia, serif", bold, italic };
+  if (raw.includes('arial') || raw.includes('liberation sans') || raw.includes('arimo')) {
+    return { label: 'Arial', css: "Arial, 'Arimo', 'Liberation Sans', sans-serif", bold, italic };
   }
-  if (raw.includes('helvetica')) {
+  if (raw.includes('roboto')) {
+    return { label: 'Roboto', css: "Roboto, Arial, sans-serif", bold, italic };
+  }
+  if (normalized.includes('opensans') || raw.includes('open sans')) {
+    return { label: 'Open Sans', css: "'Open Sans', Arial, sans-serif", bold, italic };
+  }
+  if (raw.includes('lato')) {
+    return { label: 'Lato', css: "Lato, Arial, sans-serif", bold, italic };
+  }
+  if (raw.includes('poppins')) {
+    return { label: 'Poppins', css: "Poppins, Arial, sans-serif", bold, italic };
+  }
+  if (raw.includes('montserrat')) {
+    return { label: 'Montserrat', css: "Montserrat, Arial, sans-serif", bold, italic };
+  }
+  if (raw.includes('comic')) {
+    return { label: 'Comic Sans MS', css: "'Comic Sans MS', cursive, sans-serif", bold, italic };
+  }
+  if (raw.includes('impact')) {
+    return { label: 'Impact', css: "Impact, Charcoal, sans-serif", bold, italic };
+  }
+  if (raw.includes('helvetica') || raw.includes('sans-serif') || raw.includes('sans')) {
     return {
       label: 'Helvetica',
       css: "'Helvetica Neue', Helvetica, Arial, sans-serif",
@@ -54,12 +103,126 @@ function mapFontNameToMeta(fontName: string, styleFamily?: string): {
       italic,
     };
   }
+  const rawCandidate = cleanName.split(/[-,]/)[0]?.replace(/MT$|PSMT$|PS$/i, '').trim() || '';
+  const isSyntheticId = /^(g_d\d+_f\d+|f\d+|font\d+)$/i.test(rawCandidate);
+  const fallbackName = !rawCandidate || isSyntheticId ? 'Arial' : rawCandidate;
   return {
-    label: cleanName.split(/[-,]/)[0] || 'Helvetica',
-    css: "'Helvetica Neue', Helvetica, Arial, sans-serif",
+    label: fallbackName,
+    css: `'${fallbackName}', Arial, sans-serif`,
     bold,
     italic,
   };
+}
+
+export function mapPdfFontToWordFont(label: string, rawName?: string): string {
+  const probe = `${label || ''} ${rawName || ''}`.toLowerCase();
+  if (probe.includes('consolas')) return 'Consolas';
+  if (probe.includes('courier') || probe.includes('mono')) return 'Courier New';
+  if (probe.includes('times') || probe.includes('nimbus roman')) return 'Times New Roman';
+  if (probe.includes('georgia') || probe.includes('dejavu serif')) return 'Georgia';
+  if (probe.includes('cambria') || probe.includes('caladea')) return 'Cambria';
+  if (probe.includes('garamond')) return 'Garamond';
+  if (probe.includes('palatino')) return 'Palatino Linotype';
+  if (probe.includes('verdana')) return 'Verdana';
+  if (probe.includes('tahoma')) return 'Tahoma';
+  if (probe.includes('trebuchet')) return 'Trebuchet MS';
+  if (probe.includes('segoe')) return 'Segoe UI';
+  if (probe.includes('calibri') || probe.includes('carlito')) return 'Calibri';
+  if (probe.includes('roboto')) return 'Roboto';
+  if (probe.includes('open sans') || probe.includes('opensans')) return 'Open Sans';
+  if (probe.includes('lato')) return 'Lato';
+  if (probe.includes('poppins')) return 'Poppins';
+  if (probe.includes('montserrat')) return 'Montserrat';
+  if (probe.includes('comic')) return 'Comic Sans MS';
+  if (probe.includes('impact')) return 'Impact';
+  if (probe.includes('helvetica') || probe.includes('arial') || probe.includes('arimo') || probe.includes('liberation sans') || probe.includes('sans')) {
+    return 'Arial';
+  }
+  const cleanLabel = (label || '').replace(/^[A-Z]{6}\+/, '').split(/[-,]/)[0]?.trim() || '';
+  if (!cleanLabel || /^(g_d\d+_f\d+|f\d+|font\d+)$/i.test(cleanLabel)) return 'Arial';
+  return cleanLabel;
+}
+
+function sampleSpanInkColor(
+  img: ImageData | null,
+  xPt: number,
+  yPt: number,
+  widthPt: number,
+  heightPt: number,
+  scale: number
+): string {
+  if (!img || widthPt <= 0.5 || heightPt <= 0.5) return '#000000';
+  const w = img.width;
+  const h = img.height;
+  const px0 = Math.max(0, Math.floor((xPt + Math.min(1, widthPt * 0.1)) * scale));
+  const px1 = Math.min(w - 1, Math.ceil((xPt + widthPt - Math.min(1, widthPt * 0.05)) * scale));
+  const py0 = Math.max(0, Math.floor((yPt + heightPt * 0.18) * scale));
+  const py1 = Math.min(h - 1, Math.ceil((yPt + heightPt * 0.82) * scale));
+  if (px1 <= px0 || py1 <= py0) return '#000000';
+
+  const data = img.data;
+  // Estimate background color from top corners right outside or at corner of box
+  const bgSamples: [number, number, number][] = [];
+  const edgePts = [
+    [px0, py0],
+    [px1, py0],
+    [px0, py1],
+    [px1, py1],
+    [Math.floor((px0 + px1) / 2), py0],
+  ];
+  for (const [ex, ey] of edgePts) {
+    const idx = (ey * w + ex) * 4;
+    bgSamples.push([data[idx], data[idx + 1], data[idx + 2]]);
+  }
+  bgSamples.sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
+  const [bgR, bgG, bgB] = bgSamples[Math.floor(bgSamples.length / 2)];
+  const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+
+  const stepX = Math.max(1, Math.floor((px1 - px0) / 36));
+  const stepY = Math.max(1, Math.floor((py1 - py0) / 14));
+  const candidates: { r: number; g: number; b: number; dist: number }[] = [];
+
+  for (let py = py0; py <= py1; py += stepY) {
+    for (let px = px0; px <= px1; px += stepX) {
+      const idx = (py * w + px) * 4;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const dr = r - bgR;
+      const dg = g - bgG;
+      const db = b - bgB;
+      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+      if (dist > 45) {
+        candidates.push({ r, g, b, dist });
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    return bgLum < 90 ? '#FFFFFF' : '#000000';
+  }
+
+  // Pick top 25% highest-contrast pixels to bypass anti-aliasing washout
+  candidates.sort((a, b) => b.dist - a.dist);
+  const topCount = Math.max(1, Math.min(candidates.length, Math.ceil(candidates.length * 0.25)));
+  let sr = 0;
+  let sg = 0;
+  let sb = 0;
+  for (let k = 0; k < topCount; k++) {
+    sr += candidates[k].r;
+    sg += candidates[k].g;
+    sb += candidates[k].b;
+  }
+  const r = Math.round(sr / topCount);
+  const g = Math.round(sg / topCount);
+  const b = Math.round(sb / topCount);
+
+  const spread = Math.max(r, g, b) - Math.min(r, g, b);
+  if (r < 42 && g < 42 && b < 42 && spread < 18) return '#000000';
+  if (r > 235 && g > 235 && b > 235 && spread < 15) return '#FFFFFF';
+
+  const toHex = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
 }
 
 export async function loadPdfDocument(bytes: Uint8Array): Promise<{
@@ -89,6 +252,7 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
 
     await page.render({ canvasContext: ctx, viewport: viewport2, canvas }).promise;
     const renderDataUrl = canvas.toDataURL('image/png');
+    const pagePixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
     // Extract text spans for direct click-to-edit
     const textContent = await page.getTextContent();
@@ -174,11 +338,11 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
         fontCss: finalCss,
         bold: finalBold,
         italic: finalItalic,
-        color: '#000000',
+        color: sampleSpanInkColor(pagePixels, xPt, yPt, widthPt, Math.max(heightPt, fontSizePt * 1.05), renderScale),
       });
     }
 
-    // Merge contiguous spans on the same line ONLY when font, weight, italic, and font size match
+    // Merge contiguous spans on the same line ONLY when font, weight, italic, color, and font size match
     rawSpans.sort((a, b) => (Math.abs(a.yPt - b.yPt) < 4 ? a.xPt - b.xPt : a.yPt - b.yPt));
     const merged: ExtractedTextSpan[] = [];
     for (const sp of rawSpans) {
@@ -189,6 +353,7 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
         Math.abs(prev.fontSizePt - sp.fontSizePt) <= 0.35 &&
         prev.bold === sp.bold &&
         prev.italic === sp.italic &&
+        prev.color === sp.color &&
         prev.fontName === sp.fontName &&
         sp.xPt - (prev.xPt + prev.widthPt) >= -4 &&
         sp.xPt - (prev.xPt + prev.widthPt) <= prev.fontSizePt * 1.1
