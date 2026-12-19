@@ -1,0 +1,206 @@
+import React, { useState, useEffect } from 'react';
+import { AttachmentItem, EditorElement, FontOption, PdfPageData, SavedAsset } from './types';
+import { SITE_CONFIG } from './config/site';
+import { createBlankPdfPage, exportEditedPdf, loadPdfDocument } from './utils/pdfEngine';
+import { createDefaultDraftStamp, createDefaultSampleSignature } from './utils/assets';
+import { SejdaHeader } from './components/SejdaHeader';
+import { UploadScreen } from './components/UploadScreen';
+import { PdfEditorWorkspace } from './components/PdfEditorWorkspace';
+import { ResultsScreen } from './components/ResultsScreen';
+import { WebUrlModal } from './components/Modals';
+
+export function App() {
+  const [mode, setMode] = useState<'upload' | 'editor'>('upload');
+  const [isLoadingPdf, setIsLoadingPdf] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [fileName, setFileName] = useState('document.pdf');
+  const [sourcePdfBytes, setSourcePdfBytes] = useState<Uint8Array | null>(null);
+  const [pages, setPages] = useState<PdfPageData[]>([]);
+  const [elements, setElements] = useState<EditorElement[]>([]);
+  const [documentFonts, setDocumentFonts] = useState<FontOption[]>([]);
+  const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
+  const [stampsAndImages, setStampsAndImages] = useState<SavedAsset[]>(() => [createDefaultDraftStamp()]);
+  const [signatures, setSignatures] = useState<SavedAsset[]>(() => [createDefaultSampleSignature()]);
+
+  const [showUrlModal, setShowUrlModal] = useState(false);
+  const [resultBlobUrl, setResultBlobUrl] = useState<string | null>(null);
+  const [resultPreviewPages, setResultPreviewPages] = useState<PdfPageData[]>([]);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const openBytesInEditor = async (bytes: Uint8Array, name: string) => {
+    setIsLoadingPdf(true);
+    try {
+      const loaded = await loadPdfDocument(bytes);
+      setSourcePdfBytes(bytes);
+      setFileName(name);
+      setPages(loaded.pages);
+      setDocumentFonts(loaded.documentFonts);
+      setElements([]);
+      setAttachments([]);
+      setResultBlobUrl(null);
+      setMode('editor');
+    } catch (err) {
+      console.error(err);
+      showToast('Could not parse this PDF file. Please try another PDF.');
+    } finally {
+      setIsLoadingPdf(false);
+    }
+  };
+
+  const handleUploadFile = async (file: File) => {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    await openBytesInEditor(buf, file.name);
+  };
+
+  const handleStartBlank = () => {
+    setSourcePdfBytes(null);
+    setFileName('blank-document.pdf');
+    setPages([createBlankPdfPage()]);
+    setDocumentFonts([]);
+    setElements([]);
+    setAttachments([]);
+    setResultBlobUrl(null);
+    setMode('editor');
+  };
+
+  const handleLoadFromUrl = async (url: string) => {
+    setIsLoadingPdf(true);
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const buf = new Uint8Array(await resp.arrayBuffer());
+      const cleanName = url.split('/').pop()?.split('?')[0] || 'remote-document.pdf';
+      await openBytesInEditor(buf, cleanName.endsWith('.pdf') ? cleanName : `${cleanName}.pdf`);
+    } catch {
+      setIsLoadingPdf(false);
+      showToast('Remote URL blocked by CORS or unreachable. Please download and upload the PDF file directly.');
+    }
+  };
+
+  const handleApplyChanges = async () => {
+    setIsExporting(true);
+    try {
+      const outBytes = await exportEditedPdf({
+        sourcePdfBytes,
+        pages,
+        elements,
+        attachments,
+      });
+      if (resultBlobUrl) URL.revokeObjectURL(resultBlobUrl);
+      const blob = new Blob([outBytes.buffer as ArrayBuffer], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const rendered = await loadPdfDocument(outBytes);
+      setResultPreviewPages(rendered.pages);
+      setResultBlobUrl(url);
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to export PDF. Please check your edits and try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleResetToUpload = () => {
+    if (resultBlobUrl) URL.revokeObjectURL(resultBlobUrl);
+    setResultBlobUrl(null);
+    setMode('upload');
+    setPages([]);
+    setElements([]);
+    setSourcePdfBytes(null);
+  };
+
+  return (
+    <div>
+      <SejdaHeader
+        onResetToUpload={handleResetToUpload}
+        onShowToast={showToast}
+      />
+
+      {mode === 'editor' && (
+        <section className="sejda-hero" style={{ paddingTop: 4, paddingBottom: 14 }}>
+          <h1 style={{ marginTop: 4 }}>
+            Online PDF editor<span className="beta">FREE</span>
+          </h1>
+          <div className="h2-lookalike" style={{ marginBottom: 12 }}>
+            {SITE_CONFIG.tagline}
+          </div>
+        </section>
+      )}
+
+      {mode === 'upload' ? (
+        <UploadScreen
+          onUploadFile={handleUploadFile}
+          onStartBlank={handleStartBlank}
+          onOpenUrlModal={() => setShowUrlModal(true)}
+          onShowToast={showToast}
+          isLoading={isLoadingPdf}
+        />
+      ) : (
+        <PdfEditorWorkspace
+          pages={pages}
+          setPages={setPages}
+          elements={elements}
+          setElements={setElements}
+          documentFonts={documentFonts}
+          stampsAndImages={stampsAndImages}
+          setStampsAndImages={setStampsAndImages}
+          signatures={signatures}
+          setSignatures={setSignatures}
+          attachments={attachments}
+          setAttachments={setAttachments}
+          onApplyChanges={handleApplyChanges}
+          isExporting={isExporting}
+          onShowToast={showToast}
+        />
+      )}
+
+      {showUrlModal && (
+        <WebUrlModal onClose={() => setShowUrlModal(false)} onLoadUrl={handleLoadFromUrl} />
+      )}
+
+      {resultBlobUrl && (
+        <ResultsScreen
+          fileName={fileName}
+          pdfBlobUrl={resultBlobUrl}
+          previewPages={resultPreviewPages}
+          onRenameFile={(n) => setFileName(n)}
+          onBackToEditing={() => setResultBlobUrl(null)}
+          onStartOver={handleResetToUpload}
+          onShowToast={showToast}
+        />
+      )}
+
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 74,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: '#222222',
+            color: '#ffffff',
+            padding: '9px 18px',
+            borderRadius: 4,
+            fontSize: 13.5,
+            zIndex: 1100,
+            boxShadow: '0 4px 14px rgba(0,0,0,0.25)',
+          }}
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
