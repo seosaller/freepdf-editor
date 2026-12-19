@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ActiveToolId, AttachmentItem, EditorElement, FontOption, PdfPageData, SavedAsset } from './types';
-import { SITE_CONFIG } from './config/site';
+import { AUTO_DELETE_MINUTES, AUTO_DELETE_MS, MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_MB, SITE_CONFIG } from './config/site';
 import { createBlankPdfPage, exportEditedPdf, loadPdfDocument } from './utils/pdfEngine';
 import { createDefaultDraftStamp, createDefaultSampleSignature } from './utils/assets';
 import { SejdaHeader } from './components/SejdaHeader';
@@ -75,6 +75,23 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Auto-delete loaded file data & blob URLs after 30 minutes
+  useEffect(() => {
+    if (!sourcePdfBytes && pages.length === 0 && !resultBlobUrl) return;
+    const timer = setTimeout(() => {
+      if (resultBlobUrl) URL.revokeObjectURL(resultBlobUrl);
+      setResultBlobUrl(null);
+      setResultPreviewPages([]);
+      setPages([]);
+      setElements([]);
+      setAttachments([]);
+      setSourcePdfBytes(null);
+      setMode('upload');
+      showToast(`Files were automatically deleted after ${AUTO_DELETE_MINUTES} minutes for privacy.`);
+    }, AUTO_DELETE_MS);
+    return () => clearTimeout(timer);
+  }, [sourcePdfBytes, pages.length, resultBlobUrl]);
+
   const handleSelectTool = (tool: ActiveToolId) => {
     if (resultBlobUrl) URL.revokeObjectURL(resultBlobUrl);
     setResultBlobUrl(null);
@@ -108,6 +125,10 @@ export function App() {
   };
 
   const handleUploadFile = async (file: File) => {
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      showToast(`File exceeds the ${MAX_FILE_SIZE_MB} MB limit. Please upload a file up to ${MAX_FILE_SIZE_MB} MB.`);
+      return;
+    }
     const buf = new Uint8Array(await file.arrayBuffer());
     await openBytesInEditor(buf, file.name);
   };

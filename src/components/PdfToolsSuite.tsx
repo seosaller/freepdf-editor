@@ -1,6 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActiveToolId, PdfPageData } from '../types';
-import { SITE_CONFIG } from '../config/site';
+import { AUTO_DELETE_MINUTES, AUTO_DELETE_MS, MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_MB, SITE_CONFIG } from '../config/site';
 import { loadPdfDocument } from '../utils/pdfEngine';
 import {
   compressPdfWithOcr,
@@ -158,9 +158,31 @@ export const PdfToolsSuite: React.FC<PdfToolsSuiteProps> = ({
     setImageList([]);
   };
 
+  // Auto-delete uploaded files & outputs after 30 minutes
+  useEffect(() => {
+    const hasData =
+      !!outcome ||
+      mergeList.length > 0 ||
+      !!singlePdf ||
+      !!wordFile ||
+      imageList.length > 0;
+    if (!hasData) return;
+    const t = setTimeout(() => {
+      resetToolState();
+      onShowToast(`Files were automatically deleted after ${AUTO_DELETE_MINUTES} minutes for privacy.`);
+    }, AUTO_DELETE_MS);
+    return () => clearTimeout(t);
+  }, [outcome, mergeList.length, singlePdf, wordFile, imageList.length]);
+
   const handleFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const arr = Array.from(files);
+    const rawArr = Array.from(files);
+    const oversized = rawArr.filter((f) => f.size > MAX_FILE_SIZE_BYTES);
+    if (oversized.length > 0) {
+      onShowToast(`"${oversized[0].name}" exceeds the ${MAX_FILE_SIZE_MB} MB limit (max ${MAX_FILE_SIZE_MB} MB per file).`);
+      return;
+    }
+    const arr = rawArr;
 
     try {
       if (toolId === 'merge') {
