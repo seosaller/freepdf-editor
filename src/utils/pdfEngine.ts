@@ -109,12 +109,12 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
       const fontSizePt = Math.max(6, Math.hypot(tx[2], tx[3]) || Math.hypot(tx[0], tx[1]) || item.height || 12);
       const baselineY = tx[5];
       const xPt = tx[4];
-      const heightPt = fontSizePt * 1.12;
+      const heightPt = fontSizePt * 1.05;
       const styleObj = item.fontName ? styles[item.fontName] as { fontFamily?: string; ascent?: number } : undefined;
       const ascentRatio =
-        styleObj?.ascent && styleObj.ascent > 0.45 && styleObj.ascent < 1.15
-          ? styleObj.ascent * 1.04
-          : 0.88;
+        styleObj?.ascent && styleObj.ascent > 0.5 && styleObj.ascent < 1.15
+          ? styleObj.ascent
+          : 0.78;
       const yPt = baselineY - fontSizePt * ascentRatio;
       const widthPt = Math.max(6, item.width || item.str.length * fontSizePt * 0.52);
       let realFontName = item.fontName || '';
@@ -165,8 +165,9 @@ export async function loadPdfDocument(bytes: Uint8Array): Promise<{
         text: item.str,
         xPt,
         yPt,
+        baselineYPt: baselineY,
         widthPt,
-        heightPt: Math.max(heightPt, fontSizePt * 1.15),
+        heightPt: Math.max(heightPt, fontSizePt * 1.05),
         fontSizePt: Math.round(fontSizePt * 100) / 100,
         fontName: realFontName || meta.label,
         fontFamilyLabel: meta.label,
@@ -299,22 +300,30 @@ async function svgDataUrlToPngBytes(dataUrl: string, w = 400, h = 140): Promise<
   });
 }
 
-function renderTextToPngBytes(el: TextOverlayElement): { bytes: Uint8Array; widthPt: number; heightPt: number } {
+function renderTextToPngBytes(el: TextOverlayElement): {
+  bytes: Uint8Array;
+  widthPt: number;
+  heightPt: number;
+  baselineFromTopPt: number;
+} {
   const scale = 3;
   const lines = (el.text || '').split('\n');
   const fontSizePx = el.fontSizePt * scale;
-  const lineHeightPx = fontSizePx * 1.25;
+  const lineHeightPx = fontSizePx * 1.2;
   const fontWeight = el.bold ? '700' : '400';
   const fontStyle = el.italic ? 'italic' : 'normal';
+  const sx = el.scaleX || 1;
 
   const measureCanvas = document.createElement('canvas');
   const mCtx = measureCanvas.getContext('2d')!;
   mCtx.font = `${fontStyle} ${fontWeight} ${fontSizePx}px ${el.fontCss}`;
   let maxW = Math.max(el.widthPt * scale, 20);
   for (const line of lines) {
-    maxW = Math.max(maxW, mCtx.measureText(line).width + 12);
+    maxW = Math.max(maxW, mCtx.measureText(line).width * sx + 12);
   }
-  const totalH = Math.max(lines.length * lineHeightPx + 8, el.heightPt * scale);
+  const topOffsetPx = fontSizePx * 0.88;
+  const descenderPx = fontSizePx * 0.25;
+  const totalH = Math.max(topOffsetPx + (lines.length - 1) * lineHeightPx + descenderPx + 4, el.heightPt * scale);
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(maxW);
@@ -322,15 +331,19 @@ function renderTextToPngBytes(el: TextOverlayElement): { bytes: Uint8Array; widt
   const ctx = canvas.getContext('2d')!;
   ctx.font = `${fontStyle} ${fontWeight} ${fontSizePx}px ${el.fontCss}`;
   ctx.fillStyle = el.color === 'transparent' ? '#000000' : el.color;
-  ctx.textBaseline = 'top';
+  ctx.textBaseline = 'alphabetic';
 
   lines.forEach((line, idx) => {
+    ctx.save();
     let drawX = 0;
-    const lw = ctx.measureText(line).width;
+    const lw = ctx.measureText(line).width * sx;
     if (el.align === 'right') {
       drawX = Math.max(0, canvas.width - lw);
     }
-    ctx.fillText(line, drawX, idx * lineHeightPx);
+    ctx.translate(drawX, topOffsetPx + idx * lineHeightPx);
+    if (sx !== 1) ctx.scale(sx, 1);
+    ctx.fillText(line, 0, 0);
+    ctx.restore();
   });
 
   const pngUrl = canvas.toDataURL('image/png');
@@ -338,6 +351,7 @@ function renderTextToPngBytes(el: TextOverlayElement): { bytes: Uint8Array; widt
     bytes: dataUrlToUint8Array(pngUrl).bytes,
     widthPt: canvas.width / scale,
     heightPt: canvas.height / scale,
+    baselineFromTopPt: topOffsetPx / scale,
   };
 }
 
@@ -391,15 +405,19 @@ export async function exportEditedPdf(params: {
     const { width: pageW, height: pageH } = pdfPage.getSize();
     const pageEls = elements.filter((el) => el.pageId === p.id);
 
-    // 1. Whiteout patches for edited original PDF text
+    // 1. Tight whiteout patches for edited original PDF text (never bleed onto table borders)
     for (const el of pageEls) {
       if (el.type === 'text' && el.replacesRect) {
         const rr = el.replacesRect;
+        const baseY = el.baselineYPt !== undefined ? el.baselineYPt : rr.yPt + el.fontSizePt * 0.82;
+        const descender = Math.max(1.2, el.fontSizePt * 0.16);
+        const patchTop = baseY - el.fontSizePt * 0.84;
+        const patchBottom = baseY + descender;
         pdfPage.drawRectangle({
-          x: rr.xPt - 2,
-          y: pageH - rr.yPt - rr.heightPt - 2,
-          width: rr.widthPt + 6,
-          height: rr.heightPt + 4,
+          x: rr.xPt - 0.5,
+          y: pageH - patchBottom,
+          width: rr.widthPt + 2,
+          height: patchBottom - patchTop,
           color: rgb(1, 1, 1),
         });
       }
@@ -562,7 +580,11 @@ export async function exportEditedPdf(params: {
         }
         const c = hexToRgbValues(el.color) || { r: 0, g: 0, b: 0 };
         const lines = el.text.split('\n');
-        const lineHeight = el.fontSizePt * 1.25;
+        const lineHeight = el.fontSizePt * 1.2;
+        const exactBaselineTopDown =
+          el.baselineYPt !== undefined && el.initialYPt !== undefined
+            ? el.baselineYPt + (el.yPt - el.initialYPt)
+            : el.yPt + el.fontSizePt * 0.84;
         lines.forEach((line, idx) => {
           let drawX = el.xPt;
           if (el.align === 'right') {
@@ -571,19 +593,24 @@ export async function exportEditedPdf(params: {
           }
           pdfPage.drawText(line, {
             x: drawX,
-            y: pageH - el.yPt - el.fontSizePt * 0.88 - idx * lineHeight,
+            y: pageH - exactBaselineTopDown - idx * lineHeight,
             size: el.fontSizePt,
             font,
             color: rgb(c.r, c.g, c.b),
           });
         });
       } else {
-        // Render custom Google font or Unicode text to crisp 3x PNG so 100% of fonts render faithfully
+        // Render custom Google font or Unicode text to crisp 3x PNG aligned to exact PDF baseline
         const rendered = renderTextToPngBytes(el);
         const embedded = await pdfDoc.embedPng(rendered.bytes);
+        const exactBaselineTopDown =
+          el.baselineYPt !== undefined && el.initialYPt !== undefined
+            ? el.baselineYPt + (el.yPt - el.initialYPt)
+            : el.yPt + el.fontSizePt * 0.84;
+        const topTopDown = exactBaselineTopDown - rendered.baselineFromTopPt;
         pdfPage.drawImage(embedded, {
           x: el.xPt,
-          y: pageH - el.yPt - rendered.heightPt,
+          y: pageH - topTopDown - rendered.heightPt,
           width: rendered.widthPt,
           height: rendered.heightPt,
         });

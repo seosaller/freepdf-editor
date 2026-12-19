@@ -329,15 +329,18 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
     pushHistory();
     if (target.type === 'text' && target.replacesRect) {
       const rr = target.replacesRect;
+      const baseY = target.baselineYPt !== undefined ? target.baselineYPt : rr.yPt + target.fontSizePt * 0.82;
+      const patchTop = baseY - target.fontSizePt * 0.84;
+      const patchH = target.fontSizePt * 1.0;
       const whiteoutPatch: ShapeOrWhiteoutElement = {
         type: 'whiteout',
         id: `wo-del-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         pageId: target.pageId,
         shapeKind: 'whiteout',
-        xPt: rr.xPt - 1,
-        yPt: rr.yPt,
-        widthPt: rr.widthPt + 4,
-        heightPt: Math.min(rr.heightPt, target.fontSizePt * 1.15),
+        xPt: rr.xPt - 0.5,
+        yPt: patchTop,
+        widthPt: rr.widthPt + 2,
+        heightPt: patchH,
         borderWidth: 0,
         borderColor: 'transparent',
         backgroundColor: '#FFFFFF',
@@ -404,6 +407,8 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
       },
       sourceSpanId: span.id,
       scaleX: span.scaleX,
+      baselineYPt: span.baselineYPt,
+      initialYPt: span.yPt,
     };
     setElements((prev) => [...prev, newEl]);
     setSelectedId(newEl.id);
@@ -900,6 +905,9 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
             color: sp.color,
             replacesRect: { xPt: sp.xPt, yPt: sp.yPt, widthPt: sp.widthPt, heightPt: sp.heightPt },
             sourceSpanId: sp.id,
+            scaleX: sp.scaleX,
+            baselineYPt: sp.baselineYPt,
+            initialYPt: sp.yPt,
           });
         }
       }
@@ -1711,23 +1719,28 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                     );
                   })}
 
-                {/* Whiteout patches behind edited original PDF text */}
-                {pageEls.map((el) =>
-                  el.type === 'text' && el.replacesRect ? (
+                {/* Whiteout patches behind edited original PDF text (tightly fitted so table borders never clip) */}
+                {pageEls.map((el) => {
+                  if (el.type !== 'text' || !el.replacesRect) return null;
+                  const rr = el.replacesRect;
+                  const baseY = el.baselineYPt !== undefined ? el.baselineYPt : rr.yPt + el.fontSizePt * 0.82;
+                  const patchTop = baseY - el.fontSizePt * 0.84;
+                  const patchH = el.fontSizePt * 1.0;
+                  return (
                     <div
                       key={`patch-${el.id}`}
                       style={{
                         position: 'absolute',
-                        left: (el.replacesRect.xPt - 1) * scale,
-                        top: el.replacesRect.yPt * scale,
-                        width: (el.replacesRect.widthPt + 4) * scale,
-                        height: Math.min(el.replacesRect.heightPt, el.fontSizePt * 1.15) * scale,
+                        left: (rr.xPt - 0.5) * scale,
+                        top: patchTop * scale,
+                        width: (rr.widthPt + 2) * scale,
+                        height: patchH * scale,
                         backgroundColor: '#FFFFFF',
                         pointerEvents: 'none',
                       }}
                     />
-                  ) : null
-                )}
+                  );
+                })}
 
                 {/* Whiteouts & Shapes */}
                 {pageEls.map((el) => {

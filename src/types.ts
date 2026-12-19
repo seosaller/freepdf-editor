@@ -35,6 +35,7 @@ export interface ExtractedTextSpan {
   text: string;
   xPt: number;
   yPt: number; // top-down from top of page in PDF points (72 dpi)
+  baselineYPt: number; // exact PDF baseline from top of page
   widthPt: number;
   heightPt: number;
   fontSizePt: number;
@@ -85,6 +86,8 @@ export interface TextOverlayElement {
   };
   sourceSpanId?: string;
   scaleX?: number;
+  baselineYPt?: number;
+  initialYPt?: number;
 }
 
 export interface LinkOverlayElement {
