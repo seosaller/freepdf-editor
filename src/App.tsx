@@ -54,7 +54,27 @@ export function App() {
   const [showUrlModal, setShowUrlModal] = useState(false);
   const [resultBlobUrl, setResultBlobUrl] = useState<string | null>(null);
   const [resultPreviewPages, setResultPreviewPages] = useState<PdfPageData[]>([]);
+  const [savedFingerprint, setSavedFingerprint] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+
+  const currentEditFingerprint = JSON.stringify({
+    elements,
+    attachments,
+    pages: pages.map((p) => ({ id: p.id, r: p.rotation })),
+  });
+  const hasUnsavedEdits = mode === 'editor' && currentEditFingerprint !== savedFingerprint;
+
+  // Trigger browser native "Reload site? Changes you made may not be saved." dialog when leaving/reloading with unsaved edits
+  useEffect(() => {
+    if (!hasUnsavedEdits) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+      return '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasUnsavedEdits]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -93,6 +113,9 @@ export function App() {
   }, [sourcePdfBytes, pages.length, resultBlobUrl]);
 
   const handleSelectTool = (tool: ActiveToolId) => {
+    if (hasUnsavedEdits && !window.confirm('Changes you made may not be saved. Leave editor?')) {
+      return;
+    }
     if (resultBlobUrl) URL.revokeObjectURL(resultBlobUrl);
     setResultBlobUrl(null);
     setActiveTool(tool);
@@ -114,6 +137,14 @@ export function App() {
       setDocumentFonts(loaded.documentFonts);
       setElements([]);
       setAttachments([]);
+      setSavedFingerprint(
+        JSON.stringify({
+          elements: [],
+          attachments: [],
+          pages: loaded.pages.map((p) => ({ id: p.id, r: p.rotation })),
+        })
+      );
+      setAttachments([]);
       setResultBlobUrl(null);
       setMode('editor');
     } catch (err) {
@@ -134,9 +165,17 @@ export function App() {
   };
 
   const handleStartBlank = () => {
+    const blank = createBlankPdfPage();
     setSourcePdfBytes(null);
     setFileName('blank-document.pdf');
-    setPages([createBlankPdfPage()]);
+    setPages([blank]);
+    setSavedFingerprint(
+      JSON.stringify({
+        elements: [],
+        attachments: [],
+        pages: [{ id: blank.id, r: blank.rotation }],
+      })
+    );
     setDocumentFonts([]);
     setElements([]);
     setAttachments([]);
@@ -172,6 +211,7 @@ export function App() {
       const url = URL.createObjectURL(blob);
       const rendered = await loadPdfDocument(outBytes);
       setResultPreviewPages(rendered.pages);
+      setSavedFingerprint(currentEditFingerprint);
       setResultBlobUrl(url);
     } catch (err) {
       console.error(err);
@@ -182,11 +222,15 @@ export function App() {
   };
 
   const handleResetToUpload = () => {
+    if (hasUnsavedEdits && !window.confirm('Changes you made may not be saved. Leave editor?')) {
+      return;
+    }
     if (resultBlobUrl) URL.revokeObjectURL(resultBlobUrl);
     setResultBlobUrl(null);
     setActiveTool('edit');
     setMode('upload');
     setPages([]);
+    setSavedFingerprint('');
     setElements([]);
     setSourcePdfBytes(null);
   };

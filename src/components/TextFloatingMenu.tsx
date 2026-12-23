@@ -107,7 +107,7 @@ export const TextFloatingMenu: React.FC<TextFloatingMenuProps> = ({
           onUpdate({ bold: !element.bold, fontCss: cleanCss });
         }}
       >
-        <IconBold size={14} />
+        <IconBold size={18} />
       </button>
 
       {/* Italic */}
@@ -120,7 +120,7 @@ export const TextFloatingMenu: React.FC<TextFloatingMenuProps> = ({
           onUpdate({ italic: !element.italic, fontCss: cleanCss });
         }}
       >
-        <IconItalic size={14} />
+        <IconItalic size={18} />
       </button>
 
       {/* Text Alignment */}
@@ -132,13 +132,13 @@ export const TextFloatingMenu: React.FC<TextFloatingMenuProps> = ({
           onClick={() => setOpenMenu((m) => (m === 'align' ? null : 'align'))}
         >
           {element.align === 'right' ? (
-            <IconAlignRight size={14} />
+            <IconAlignRight size={18} />
           ) : element.align === 'justify' ? (
-            <IconAlignJustify size={14} />
+            <IconAlignJustify size={18} />
           ) : (
-            <IconAlignLeft size={14} />
+            <IconAlignLeft size={18} />
           )}
-          <IconCaretDown size={9} />
+          <IconCaretDown size={11} />
         </button>
 
         {openMenu === 'align' && (
@@ -179,8 +179,8 @@ export const TextFloatingMenu: React.FC<TextFloatingMenuProps> = ({
           title="Font size"
           onClick={() => setOpenMenu((m) => (m === 'size' ? null : 'size'))}
         >
-          <IconTextHeight size={15} />
-          <IconCaretDown size={9} />
+          <IconTextHeight size={19} />
+          <IconCaretDown size={11} />
         </button>
 
         {openMenu === 'size' && (
@@ -230,8 +230,8 @@ export const TextFloatingMenu: React.FC<TextFloatingMenuProps> = ({
           title={`Font family (${element.fontFamilyLabel})`}
           onClick={() => setOpenMenu((m) => (m === 'font' ? null : 'font'))}
         >
-          <IconFontCase size={16} />
-          <IconCaretDown size={9} />
+          <IconFontCase size={20} />
+          <IconCaretDown size={11} />
         </button>
 
         {openMenu === 'font' && (
@@ -275,8 +275,8 @@ export const TextFloatingMenu: React.FC<TextFloatingMenuProps> = ({
           title="Color"
           onClick={() => setOpenMenu((m) => (m === 'color' ? null : 'color'))}
         >
-          <IconPalette size={15} />
-          <IconCaretDown size={9} />
+          <IconPalette size={19} />
+          <IconCaretDown size={11} />
         </button>
 
         {openMenu === 'color' && (
@@ -301,7 +301,7 @@ export const TextFloatingMenu: React.FC<TextFloatingMenuProps> = ({
         title="Create a link"
         onClick={onConvertToLink}
       >
-        <IconLink size={14} />
+        <IconLink size={18} />
       </button>
 
       {/* Move */}
@@ -312,7 +312,7 @@ export const TextFloatingMenu: React.FC<TextFloatingMenuProps> = ({
         style={{ cursor: 'move' }}
         onMouseDown={onStartMove}
       >
-        <IconMove size={14} />
+        <IconMove size={18} />
       </button>
 
       {/* Duplicate */}
@@ -322,7 +322,7 @@ export const TextFloatingMenu: React.FC<TextFloatingMenuProps> = ({
         title="Duplicate"
         onClick={onDuplicate}
       >
-        <IconClone size={14} />
+        <IconClone size={18} />
       </button>
 
       {/* Delete */}
@@ -332,7 +332,7 @@ export const TextFloatingMenu: React.FC<TextFloatingMenuProps> = ({
         title="Delete"
         onClick={onDelete}
       >
-        <IconTrash size={14} />
+        <IconTrash size={18} />
       </button>
     </div>
   );

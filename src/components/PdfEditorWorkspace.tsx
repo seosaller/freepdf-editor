@@ -159,17 +159,15 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
   }, [pages, elements, deletedSpanIds]);
 
   const handleUndo = useCallback(() => {
-    setHistory((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setPages(last.pages);
-      setElements(last.elements);
-      setDeletedSpanIds(last.deletedSpanIds || []);
-      setSelectedId(null);
-      setEditingTextId(null);
-      return prev.slice(0, -1);
-    });
-  }, [setPages, setElements]);
+    if (history.length === 0) return;
+    const last = history[history.length - 1];
+    setHistory((prev) => prev.slice(0, -1));
+    setPages(last.pages);
+    setElements(last.elements);
+    setDeletedSpanIds(last.deletedSpanIds || []);
+    setSelectedId(null);
+    setEditingTextId(null);
+  }, [history, setPages, setElements]);
 
   // Drag / draw state
   const [drawSession, setDrawSession] = useState<{
@@ -2512,8 +2510,8 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                   <TextFloatingMenu
                     element={selectedOnThisPage}
                     position={{
-                      left: Math.max(4, Math.min(displayW - 475, selectedOnThisPage.xPt * scale)),
-                      top: Math.max(-42, selectedOnThisPage.yPt * scale - 42),
+                      left: Math.max(4, Math.min(displayW - 620, selectedOnThisPage.xPt * scale)),
+                      top: Math.max(-52, selectedOnThisPage.yPt * scale - 52),
                     }}
                     documentFonts={documentFonts}
                     customAddedFonts={customAddedFonts}
@@ -2550,8 +2548,8 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                     <ShapeFloatingMenu
                       element={selectedOnThisPage}
                       position={{
-                        left: Math.max(4, Math.min(displayW - 220, selectedOnThisPage.xPt * scale)),
-                        top: Math.max(-44, selectedOnThisPage.yPt * scale - 44),
+                        left: Math.max(4, Math.min(displayW - 260, selectedOnThisPage.xPt * scale)),
+                        top: Math.max(-52, selectedOnThisPage.yPt * scale - 52),
                       }}
                       onUpdate={(patch) => updateElement(selectedOnThisPage.id, patch)}
                       onDuplicate={() => duplicateElement(selectedOnThisPage)}
