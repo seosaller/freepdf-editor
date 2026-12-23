@@ -14,8 +14,6 @@
   "type": "module",
   "dependencies": {
     "docx": "^9.18.0",
-    "gifenc": "^1.0.3",
-    "gifuct-js": "^2.1.2",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.1",
     "pdf-lib": "^1.17.1",

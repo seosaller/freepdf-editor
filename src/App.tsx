@@ -7,7 +7,6 @@ import { SejdaHeader } from './components/SejdaHeader';
 import { UploadScreen } from './components/UploadScreen';
 import { PdfEditorWorkspace } from './components/PdfEditorWorkspace';
 import { PdfToolsSuite } from './components/PdfToolsSuite';
-import { ImageToolsSuite } from './components/ImageToolsSuite';
 import { ResultsScreen } from './components/ResultsScreen';
 import { WebUrlModal } from './components/Modals';
 
@@ -20,9 +19,6 @@ const HASH_TO_TOOL: Record<string, ActiveToolId> = {
   '#/compress-pdf': 'compress',
   '#/merge-pdf': 'merge',
   '#/image-to-pdf': 'image-to-pdf',
-  '#/signature-bg-remover': 'signature-bg-remover',
-  '#/blur-remover': 'blur-remover',
-  '#/gif-bg-remover': 'gif-bg-remover',
 };
 
 const TOOL_TO_HASH: Record<ActiveToolId, string> = {
@@ -34,9 +30,6 @@ const TOOL_TO_HASH: Record<ActiveToolId, string> = {
   'compress': '#/compress-pdf',
   'merge': '#/merge-pdf',
   'image-to-pdf': '#/image-to-pdf',
-  'signature-bg-remover': '#/signature-bg-remover',
-  'blur-remover': '#/blur-remover',
-  'gif-bg-remover': '#/gif-bg-remover',
 };
 
 export function App() {
@@ -251,16 +244,7 @@ export function App() {
         onShowToast={showToast}
       />
 
-      {activeTool === 'signature-bg-remover' ||
-      activeTool === 'blur-remover' ||
-      activeTool === 'gif-bg-remover' ? (
-        <ImageToolsSuite
-          key={activeTool}
-          toolId={activeTool}
-          onSwitchTool={handleSelectTool}
-          onShowToast={showToast}
-        />
-      ) : activeTool !== 'edit' ? (
+      {activeTool !== 'edit' ? (
         <PdfToolsSuite
           key={activeTool}
           toolId={activeTool}
