@@ -216,15 +216,15 @@ a:hover {
 
 .sejda-hero h1 {
   font-family: "Atkinson Hyperlegible", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  font-size: 36px;
+  font-size: 40px;
   font-weight: 700;
   letter-spacing: -0.9px;
   color: #333333;
-  margin: 12px 0 4px;
+  margin: 14px 0 6px;
 }
 
 .sejda-hero h1 .beta {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 400;
   color: #555555;
   vertical-align: text-top;
@@ -233,10 +233,10 @@ a:hover {
 }
 
 .sejda-hero .h2-lookalike {
-  font-size: 25px;
+  font-size: 27px;
   font-weight: 400;
   color: #9aa5aa;
-  margin: 0 auto 24px;
+  margin: 0 auto 26px;
   max-width: 70vw;
 }
 
@@ -250,12 +250,12 @@ a:hover {
 .upload-wave-top {
   display: block;
   width: 100%;
-  height: 76px;
+  height: 82px;
 }
 
 .upload-zone-body {
   background-color: #f5f5f5;
-  padding: 22px 20px 26px;
+  padding: 46px 24px 50px;
   text-align: center;
   position: relative;
   transition: background-color 0.2s ease;
@@ -270,32 +270,32 @@ a:hover {
 .upload-wave-bottom {
   display: block;
   width: 100%;
-  height: 46px;
+  height: 62px;
   background-color: #f5f5f5;
 }
 
 .upload-split-group {
   display: inline-flex;
   position: relative;
-  box-shadow: 0 2px 6px rgba(0, 187, 136, 0.22);
-  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 187, 136, 0.25);
+  border-radius: 6px;
 }
 
 .upload-main-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  min-width: 262px;
-  height: 56px;
-  padding: 0 26px;
+  gap: 13px;
+  min-width: 288px;
+  height: 64px;
+  padding: 0 32px;
   background-color: #00bb88;
   color: #ffffff;
   border: 1px solid #00bb88;
-  border-top-left-radius: 4px;
-  border-bottom-left-radius: 4px;
-  font-size: 19.5px;
-  font-weight: 600;
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+  font-size: 22px;
+  font-weight: 700;
   cursor: pointer;
   transition: background-color 0.15s;
 }
@@ -308,14 +308,14 @@ a:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 56px;
+  width: 44px;
+  height: 64px;
   background-color: #00bb88;
   color: #ffffff;
   border: 1px solid #00bb88;
   border-left: 1px solid rgba(255, 255, 255, 0.22);
-  border-top-right-radius: 4px;
-  border-bottom-right-radius: 4px;
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
   cursor: pointer;
 }
 
@@ -933,15 +933,19 @@ a:hover {
   pointer-events: none;
 }
 
+.extracted-span-hitbox {
+  cursor: text;
+}
+
 .extracted-span-hitbox:hover {
-  outline: 1px dashed #0282e5;
-  background: rgba(255, 179, 0, 0.16);
-  cursor: move;
+  outline: 1.5px dashed #0282e5;
+  background: transparent;
+  cursor: text;
 }
 
 .text-overlay-box:hover {
-  outline: 1px dashed #0282e5;
-  background: rgba(255, 179, 0, 0.14);
+  outline: 1.5px dashed #0282e5;
+  background: transparent;
 }
 
 /* ==================== CONTEXTUAL FLOATING TOOLBARS ==================== */

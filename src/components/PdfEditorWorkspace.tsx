@@ -1707,7 +1707,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                   />
                 )}
 
-                {/* Original PDF extracted text hit-targets (hover shows dashed blue + move cursor; drag to move, click to edit) */}
+                {/* Original PDF extracted text hit-targets (hover shows dashed blue + text I-beam cursor like Sejda) */}
                 {toolMode === 'text' &&
                   page.extractedSpans.map((sp) => {
                     if (replacedSpanIds.has(sp.id)) return null;
@@ -1724,7 +1724,7 @@ export const PdfEditorWorkspace: React.FC<PdfEditorWorkspaceProps> = ({
                           fontFamily: sp.fontCss,
                           fontWeight: sp.bold ? 700 : 400,
                           fontStyle: sp.italic ? 'italic' : 'normal',
-                          cursor: 'move',
+                          cursor: 'text',
                           borderRadius: 1,
                         }}
                         className="extracted-span-hitbox"
