@@ -24,7 +24,44 @@ const TOOL_NAME_TO_ID: Record<string, ActiveToolId> = {
   'Word to PDF': 'word-to-pdf',
   'JPG to PDF': 'image-to-pdf',
   'Image to PDF': 'image-to-pdf',
+  'Signature Background Remover': 'signature-bg-remover',
+  'Blur Remover': 'blur-remover',
+  'GIF Background Remover': 'gif-bg-remover',
 };
+
+const BG_REMOVER_SUBMENU: Array<{
+  id: ActiveToolId;
+  label: string;
+  desc: string;
+  color: string;
+  text: string;
+  icon: string;
+}> = [
+  {
+    id: 'signature-bg-remover',
+    label: 'Signature Background Remover',
+    desc: 'Remove paper background to transparent PNG',
+    color: '#E6F2FD',
+    text: '#0282E5',
+    icon: '✍',
+  },
+  {
+    id: 'blur-remover',
+    label: 'Blur Remover',
+    desc: 'Sharpen out-of-focus photos & text',
+    color: '#E8F7EA',
+    text: '#43A047',
+    icon: '✨',
+  },
+  {
+    id: 'gif-bg-remover',
+    label: 'GIF Background Remover',
+    desc: 'Remove background across animated GIF frames',
+    color: '#F3E8FD',
+    text: '#7E57C2',
+    icon: '🎞',
+  },
+];
 
 const ALL_TOOLS_COLUMNS: Array<
   Array<{
@@ -69,6 +106,16 @@ const ALL_TOOLS_COLUMNS: Array<
       ],
     },
   ],
+  [
+    {
+      title: 'BG REMOVER',
+      items: [
+        { name: 'Signature Background Remover', color: '#E6F2FD', text: '#0282E5', icon: '✍', isNew: true },
+        { name: 'Blur Remover', color: '#E8F7EA', text: '#43A047', icon: '✨', isNew: true },
+        { name: 'GIF Background Remover', color: '#F3E8FD', text: '#7E57C2', icon: '🎞', isNew: true },
+      ],
+    },
+  ],
 ];
 
 export const SejdaHeader: React.FC<SejdaHeaderProps> = ({
@@ -78,12 +125,19 @@ export const SejdaHeader: React.FC<SejdaHeaderProps> = ({
   onShowToast,
 }) => {
   const [allToolsOpen, setAllToolsOpen] = useState(false);
+  const [bgMenuOpen, setBgMenuOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
+
+  const isBgToolActive =
+    activeTool === 'signature-bg-remover' ||
+    activeTool === 'blur-remover' ||
+    activeTool === 'gif-bg-remover';
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
         setAllToolsOpen(false);
+        setBgMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handler);
@@ -108,7 +162,10 @@ export const SejdaHeader: React.FC<SejdaHeaderProps> = ({
         <button
           type="button"
           className={`sejda-all-tools-btn ${allToolsOpen ? 'active' : ''}`}
-          onClick={() => setAllToolsOpen((v) => !v)}
+          onClick={() => {
+            setBgMenuOpen(false);
+            setAllToolsOpen((v) => !v);
+          }}
         >
           <span>All Tools</span>
           <IconAngleDown size={11} />
@@ -132,6 +189,7 @@ export const SejdaHeader: React.FC<SejdaHeaderProps> = ({
                 fontWeight: activeTool === item.id ? 700 : undefined,
               }}
               onClick={() => {
+                setBgMenuOpen(false);
                 if (item.id === 'edit' && activeTool === 'edit') {
                   onResetToUpload();
                 } else {
@@ -142,6 +200,57 @@ export const SejdaHeader: React.FC<SejdaHeaderProps> = ({
               {item.label}
             </button>
           ))}
+
+          {/* Separate BG Remover dropdown menu with sub-menus */}
+          <div className="sejda-bg-menu-wrap">
+            <button
+              type="button"
+              className="sejda-nav-link"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                color: isBgToolActive || bgMenuOpen ? '#00bb88' : undefined,
+                fontWeight: isBgToolActive ? 700 : undefined,
+              }}
+              onClick={() => {
+                setAllToolsOpen(false);
+                setBgMenuOpen((v) => !v);
+              }}
+            >
+              <span>BG Remover</span>
+              <IconAngleDown size={11} />
+            </button>
+
+            {bgMenuOpen && (
+              <div className="sejda-bg-submenu">
+                {BG_REMOVER_SUBMENU.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    className={`sejda-bg-subitem ${activeTool === sub.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setBgMenuOpen(false);
+                      onSelectTool(sub.id);
+                    }}
+                  >
+                    <span
+                      className="all-tools-dot"
+                      style={{ backgroundColor: sub.color, color: sub.text, width: 28, height: 28, fontSize: 13 }}
+                    >
+                      {sub.icon}
+                    </span>
+                    <div style={{ textAlign: 'left' }}>
+                      <div style={{ fontSize: 14.5, fontWeight: 600, color: activeTool === sub.id ? '#00bb88' : '#222' }}>
+                        {sub.label}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#777', marginTop: 1 }}>{sub.desc}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </nav>
       </div>
 

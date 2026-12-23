@@ -30,8 +30,13 @@ interface ToolOutcome {
   isDocx?: boolean;
 }
 
+type PdfSuiteToolId = Exclude<
+  ActiveToolId,
+  'edit' | 'signature-bg-remover' | 'blur-remover' | 'gif-bg-remover'
+>;
+
 interface PdfToolsSuiteProps {
-  toolId: Exclude<ActiveToolId, 'edit'>;
+  toolId: PdfSuiteToolId;
   onSwitchTool: (tool: ActiveToolId) => void;
   onShowToast: (msg: string) => void;
 }
@@ -43,7 +48,7 @@ function formatBytes(bytes: number): string {
 }
 
 const TOOL_META: Record<
-  Exclude<ActiveToolId, 'edit'>,
+  PdfSuiteToolId,
   { title: string; subtitle: string; buttonLabel: string; accept: string; multiple: boolean }
 > = {
   'pdf-to-word': {

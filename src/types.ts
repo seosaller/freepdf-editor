@@ -6,7 +6,10 @@ export type ActiveToolId =
   | 'compress'
   | 'image-to-pdf'
   | 'pdf-to-word'
-  | 'word-to-pdf';
+  | 'word-to-pdf'
+  | 'signature-bg-remover'
+  | 'blur-remover'
+  | 'gif-bg-remover';
 
 export type ToolMode =
   | 'text'

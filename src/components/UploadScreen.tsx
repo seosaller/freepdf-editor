@@ -102,6 +102,30 @@ const MOST_POPULAR_TOOLS: Array<{
     fg: '#7E57C2',
     icon: 'W',
   },
+  {
+    toolId: 'signature-bg-remover',
+    title: 'Signature BG Remover',
+    desc: 'Remove paper background from signature to transparent PNG',
+    bg: '#E6F2FD',
+    fg: '#0282E5',
+    icon: '✍',
+  },
+  {
+    toolId: 'blur-remover',
+    title: 'Blur Remover',
+    desc: 'De-blur and sharpen blurry photos, scans & documents',
+    bg: '#E8F7EA',
+    fg: '#43A047',
+    icon: '✨',
+  },
+  {
+    toolId: 'gif-bg-remover',
+    title: 'GIF BG Remover',
+    desc: 'Remove backgrounds across every frame of an animated GIF',
+    bg: '#F3E8FD',
+    fg: '#7E57C2',
+    icon: '🎞',
+  },
 ];
 
 export const UploadScreen: React.FC<UploadScreenProps> = ({
