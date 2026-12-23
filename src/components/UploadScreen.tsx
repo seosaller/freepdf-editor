@@ -27,6 +27,7 @@ const MOST_POPULAR_TOOLS: Array<{
   fg: string;
   icon: string;
   isEditor?: boolean;
+  isNew?: boolean;
 }> = [
   {
     toolId: 'edit',
@@ -109,6 +110,7 @@ const MOST_POPULAR_TOOLS: Array<{
     bg: '#E6F2FD',
     fg: '#0282E5',
     icon: '✍',
+    isNew: true,
   },
   {
     toolId: 'blur-remover',
@@ -117,6 +119,7 @@ const MOST_POPULAR_TOOLS: Array<{
     bg: '#E8F7EA',
     fg: '#43A047',
     icon: '✨',
+    isNew: true,
   },
   {
     toolId: 'gif-bg-remover',
@@ -125,6 +128,7 @@ const MOST_POPULAR_TOOLS: Array<{
     bg: '#F3E8FD',
     fg: '#7E57C2',
     icon: '🎞',
+    isNew: true,
   },
 ];
 
@@ -348,6 +352,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     {item.icon}
                   </span>
                   <span className="most-popular-title">{item.title}</span>
+                  {item.isNew && (
+                    <span className="all-tools-new-badge" style={{ marginLeft: 'auto' }}>
+                      New
+                    </span>
+                  )}
                 </div>
                 <div className="most-popular-desc">{item.desc}</div>
               </button>
